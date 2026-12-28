@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot Field Inspector — Unified</title>
+<style>
+:root{
+  --bg:#f3f5f8;
+  --surface:#ffffff;
+  --surface-alt:#f7f9fc;
+  --ink:#111827;
+  --muted:#526071;
+  --line:#d3dbe4;
+  --line-soft:#e5eaf0;
+  --navy:#0b1f3a;
+  --primary:#1652a0;
+  --orange:#f36f21;
+  --ok:#116329;
+  --ok-bg:#dafbe1;
+  --warn:#9a4400;
+  --warn-bg:#fff1e5;
+  --bad:#ac2929;
+  --bad-bg:#ffebe9;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 var(--sans)}
+.topbar{
+  background:var(--navy);color:#f8fafc;border-bottom:2px solid var(--orange);
+  padding:0 20px;height:46px;display:flex;align-items:center;justify-content:space-between;gap:16px;
+}
+.brand{display:flex;align-items:center;gap:14px}
+.brand strong{font-size:14px;font-weight:700;color:#fff}
+.brand strong::before{content:"";display:inline-block;width:8px;height:8px;background:var(--orange);margin-right:8px;vertical-align:1px}
+.target-meta{font:12px var(--mono);color:#94a3b8}
+.target-meta span{color:#e2e8f0}
+.nav-tabs{display:flex;height:100%;gap:2px}
+.tab-btn{
+  background:transparent;border:none;border-bottom:3px solid transparent;
+  color:#cbd5e1;padding:0 14px;font:500 13px var(--sans);cursor:pointer;height:100%;
+}
+.tab-btn:hover{color:#fff;background:rgba(255,255,255,.06)}
+.tab-btn.active{color:#fff;font-weight:600;border-bottom-color:var(--orange);background:rgba(255,255,255,.08)}
+
+.wrap{max-width:1400px;margin:0 auto;padding:14px 20px 48px}
+.conn-bar{
+  background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--orange);
+  border-radius:4px;padding:10px 12px;margin-bottom:12px;
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
+}
+.conn-fields{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.conn-field{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
+.conn-field input{
+  font:12px var(--mono);padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--ink);
+}
+.conn-field input.w-ip{width:135px}
+.conn-field input.w-port{width:60px}
+.conn-field input.w-user{width:105px}
+.conn-field input.w-pw{width:165px}
+.conn-status{font:600 12px var(--mono);color:var(--muted)}
+.conn-status.ok{color:var(--ok)}
+.conn-status.bad{color:var(--bad)}
+
+.toolbar{
+  background:var(--surface);border:1px solid var(--line);border-radius:4px;
+  padding:10px 12px;margin-bottom:12px;
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
+}
+.btn-group{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+button,label.btn{
+  font:500 12px var(--sans);color:var(--ink);background:var(--surface-alt);
+  border:1px solid var(--line);border-radius:4px;padding:6px 11px;cursor:pointer;
+}
+button:hover,label.btn:hover{background:#eef1f4}
+button.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+button.primary:hover{filter:brightness(1.08)}
+button:disabled{opacity:.45;cursor:not-allowed}
+input[type=file]{max-width:220px;font-size:11px}
+.run-meta{font:12px var(--mono);color:var(--muted)}
+.run-meta.good{color:var(--ok)}.run-meta.warn{color:var(--warn)}.run-meta.bad{color:var(--bad)}
+
+.tab-panel{display:none}
+.tab-panel.active{display:block}
+
+.strip{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));
+  background:var(--surface);border:1px solid var(--line);border-radius:4px;margin-bottom:12px;overflow:hidden;
+}
+.strip-cell{padding:9px 12px;border-right:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)}
+.strip-cell .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.strip-cell .v{font:600 14px var(--mono);margin-top:2px;color:var(--ink);overflow-wrap:anywhere}
+.strip-cell .s{font:11px var(--mono);color:var(--muted);margin-top:2px}
+
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:4px;margin-bottom:12px;overflow:auto}
+.panel-head{
+  padding:8px 12px;border-bottom:1px solid var(--line);background:var(--surface-alt);
+  display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;
+}
+.panel-head h2{margin:0;font-size:13px;font-weight:600}
+.panel-head span{font:11px var(--mono);color:var(--muted)}
+.panel-body{padding:10px 12px}
+.grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:12px}
+
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{padding:6px 12px;border-bottom:1px solid var(--line-soft);text-align:left;vertical-align:top;white-space:pre-line;overflow-wrap:anywhere}
+tr:last-child td{border-bottom:none}
+th{font:600 11.5px var(--sans);color:var(--muted);background:#fafbfc;white-space:nowrap}
+td.mono,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+table.kv th{width:30%;font-weight:500}
+table.kv td{font-family:var(--mono);font-size:12px}
+
+.good{color:var(--ok);font-weight:600}
+.warn{color:var(--warn);font-weight:600}
+.unknown{color:var(--muted)}
+.bad{color:var(--bad);font-weight:600}
+td.anom{background:var(--warn-bg);color:var(--warn);font-weight:700}
+
+.tag{display:inline-block;padding:1px 6px;border-radius:3px;font:600 11px var(--mono)}
+.tag.ok{background:var(--ok-bg);color:var(--ok)}
+.tag.warn{background:var(--warn-bg);color:var(--warn)}
+.tag.bad{background:var(--bad-bg);color:var(--bad)}
+
+.spark-cell{display:flex;align-items:center;gap:8px;min-width:165px}
+.spark-note{font:600 11px var(--mono);color:var(--muted)}
+.spark-note.alert{color:var(--orange)}
+.segbar{display:inline-flex;gap:3px;align-items:center}
+.seg{width:14px;height:12px;border-radius:2px;background:var(--primary)}
+.seg.warn{background:var(--orange)}
+.seg.bad{background:var(--bad)}
+
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;background:#f7f9fc;border:1px solid var(--line-soft);padding:10px 12px;border-radius:4px;margin:0;font:12px/1.45 var(--mono)}
+summary{cursor:pointer;color:var(--primary);font-weight:600;padding:8px 12px}
+footer{color:var(--muted);font-size:12px;padding:8px 0}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <strong>Robot Field Inspector</strong>
+    <span class="target-meta" id="headerTarget">not connected · read-only ssh</span>
+  </div>
+  <nav class="nav-tabs" role="tablist">
+    <button class="tab-btn active" data-tab="field" onclick="switchTab('field')">Field Diagnostics</button>
+    <button class="tab-btn" data-tab="sysinfo" onclick="switchTab('sysinfo')">System Info (sysinfo)</button>
+  </nav>
+</header>
+
+<main class="wrap">
+  <div class="conn-bar">
+    <div class="conn-fields">
+      <label class="conn-field">IP <input id="cfgHost" class="w-ip" type="text" placeholder="192.168.0.10"></label>
+      <label class="conn-field">Port <input id="cfgPort" class="w-port" type="text" value="22"></label>
+      <label class="conn-field">User <input id="cfgUser" class="w-user" type="text" placeholder="ubuntu"></label>
+      <label class="conn-field">Password <input id="cfgPw" class="w-pw" type="password" placeholder="SSH password (blank = key)"></label>
+      <button id="connectBtn" class="primary">Connect</button>
+    </div>
+    <div id="connStatus" class="conn-status">● Not connected</div>
+  </div>
+
+  <!-- TAB 1: Field Diagnostics -->
+  <div id="tab-field" class="tab-panel active">
+    <div class="toolbar">
+      <div class="btn-group">
+        <button id="snap" class="primary">Snapshot</button>
+        <button id="measure">Measure 5s (6 samples)</button>
+        <button id="logs">Journal Logs</button>
+        <button id="export" disabled>Export JSON</button>
+        <label class="btn">Compare Baseline <input id="baseline" type="file" accept=".json,application/json"></label>
+      </div>
+      <div id="status" role="status" class="run-meta">대기 중</div>
+    </div>
+
+    <div id="summarycards" class="strip"></div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Quick Findings</h2><span>read-only observations</span></div>
+      <div id="findings"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Sensor Profile Check</h2><span id="profileStatus">프로파일 미선택</span></div>
+      <div class="panel-body">
+        <input id="profile" type="file" accept=".json,application/json">
+        <details style="margin-top:6px"><summary>프로파일 JSON 형식 예시</summary>
+          <pre>{"sensors":[{"name":"Front LiDAR","ip":"192.168.0.21","protocol":"TCP","port":2112},{"name":"3D LiDAR","ip":"192.168.0.30","protocol":"UDP","port":2368}]}</pre>
+        </details>
+      </div>
+      <div id="sensors"></div>
+      <div id="expectedExtra"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>1s Interval Timeline (5 intervals)</h2><span id="timelineStatus">미측정</span></div>
+      <div id="timeline"></div>
+    </div>
+
+    <div class="panel"><div class="panel-head"><h2>USB — Devices / Speed / Driver</h2><span>sysfs</span></div><div id="usb"></div></div>
+    <div class="panel"><div class="panel-head"><h2>CAN — Interface / RX / Errors</h2><span>netdev</span></div><div id="can"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Baseline Comparison</h2><span>external PC only</span></div><div id="comparison" class="panel-body muted">정상 로봇 JSON 미선택</div></div>
+    <div class="panel"><div class="panel-head"><h2>Ethernet / Network Interface</h2><span>counters &amp; delta</span></div><div id="ifaces"></div></div>
+    <div class="panel"><div class="panel-head"><h2>TCP Sessions (ESTAB)</h2><span>socket bytes</span></div><div id="tcp"></div></div>
+    <div class="panel"><div class="panel-head"><h2>UDP Sockets</h2><span>queue &amp; drops</span></div><div id="udp"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Kernel / Transport Cumulative Errors</h2><span>host / netns</span></div><div id="errors"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Neighbor Cache (IP / MAC)</h2><span>passive</span></div><div id="neighbors"></div></div>
+    <div class="panel"><details><summary>Routing Table</summary><div id="routes"></div></details></div>
+    <div class="panel"><div class="panel-head"><h2>System / Driver Logs</h2><span>journalctl</span></div><div id="logevents"></div><div id="logsummary"></div><div class="panel-body"><pre id="logdata">미조회</pre></div></div>
+    <div class="panel"><div class="panel-head"><h2>Diagnostic Scope &amp; Errors</h2><span>limitations</span></div><div class="panel-body"><pre id="limitations">미조회</pre></div></div>
+  </div>
+
+  <!-- TAB 2: Sysinfo -->
+  <div id="tab-sysinfo" class="tab-panel">
+    <div class="toolbar">
+      <div class="btn-group">
+        <button id="sysCollect" class="primary">Collect Sysinfo</button>
+        <button id="sysExport" disabled>Save sysinfo.html</button>
+      </div>
+      <div id="sysStatus" class="run-meta">대기 중</div>
+    </div>
+
+    <div id="sysFacts" class="strip"></div>
+    <div id="sysSections"></div>
+    <div class="panel"><details><summary>Raw sysinfo output</summary><div class="panel-body"><pre id="sysRaw">미조회</pre></div></details></div>
+  </div>
+
+  <footer>Read-only · No robot installation · Close browser &amp; Ctrl+C in terminal when done.</footer>
+</main>
+
+<script>
+'use strict';
+const $=x=>document.getElementById(x);
+const token=new URLSearchParams(location.hash.slice(1)).get('token')||'';
+let current=null, previous=null, profile=[], profileLoaded=false, logs=null, busy=false, baseline=null, samples=[];
+let sysRawText='', connectedTarget='';
+
+function switchTab(name){
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.toggle('active', b.dataset.tab===name));
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.toggle('active', p.id==='tab-'+name));
+}
+
+const val=x=>x===null||x===undefined?'—':Array.isArray(x)?x.join(', '):String(x);
+function table(id, heads, rows, empty='조회 결과 없음 또는 확인 불가'){
+  const t=document.createElement('table');
+  const h=t.createTHead().insertRow();
+  heads.forEach(x=>{const c=document.createElement('th');c.textContent=x;h.append(c);});
+  const b=t.createTBody();
+  for(const r of rows){
+    const tr=b.insertRow();
+    for(const x of r){
+      const c=tr.insertCell();
+      if(x&&typeof x==='object'&&!Array.isArray(x)){
+        if(x.html!==undefined){c.innerHTML=x.html;c.className=x.cls||'';}
+        else{c.textContent=val(x.text);c.className=x.cls||'';}
+      }else c.textContent=val(x);
+    }
+  }
+  if(!rows.length){const c=b.insertRow().insertCell();c.colSpan=heads.length;c.textContent=empty;c.className='unknown';}
+  $(id).replaceChildren(t);
+}
+
+function makeSpark(vals, mode){
+  const valid=vals.filter(v=>typeof v==='number'&&Number.isFinite(v));
+  if(valid.length<2)return '<span class="unknown">—</span>';
+  const w=88,h=20,pad=3;
+  const max=Math.max(...valid,1),min=mode==='error'?0:Math.min(...valid);
+  const span=(max-min)||1;
+  const pts=vals.map((v,i)=>{
+    if(typeof v!=='number'||!Number.isFinite(v))return null;
+    const x=pad+i*(w-pad*2)/Math.max(vals.length-1,1);
+    const y=h-pad-((v-min)/span)*(h-pad*2);
+    return {x,y,v,i};
+  }).filter(Boolean);
+  const isAnom=p=>mode==='error'?p.v>0:(mode==='flow'&&p.v===0);
+  const hasAnom=pts.some(isAnom);
+  const stroke=hasAnom?'#f36f21':'#1652a0';
+  const line=pts.map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const dots=pts.map(p=>{
+    const anom=isAnom(p);
+    return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${anom?3.2:2}" fill="${anom?'#f36f21':stroke}"><title>${p.i}-${p.i+1}s: ${p.v}</title></circle>`;
+  }).join('');
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><line x1="${pad}" y1="${h-pad}" x2="${w-pad}" y2="${h-pad}" stroke="#e5eaf0" stroke-width="1"/><polyline fill="none" stroke="${stroke}" stroke-width="1.6" points="${line}"/>${dots}</svg>`;
+}
+
+function makeSegBar(states, labels){
+  if(!states.length)return '<span class="unknown">—</span>';
+  return `<span class="segbar">${states.map((s,i)=>{
+    const cls=s==='ok'?'':(s==='warn'?' warn':' bad');
+    return `<span class="seg${cls}" title="${i}-${i+1}s: ${labels[i]||s}"></span>`;
+  }).join('')}</span>`;
+}
+
+const same=()=>previous&&current&&current.boot_id&&current.boot_id===previous.boot_id&&current.network_namespace===previous.network_namespace&&current.hostname===previous.hostname;
+function delta(a,b){return Number.isFinite(a)&&Number.isFinite(b)&&a>=b?a-b:null;}
+function key(s){return s.cookie&&s.inode?JSON.stringify([s.cookie,s.inode,s.local,s.peer]):null;}
+function tcpDiff(s){if(!same()||!key(s))return null;const old=(previous.tcp||[]).find(x=>key(x)===key(s)&&x.state==='ESTAB');if(!old||s.state!=='ESTAB')return null;return delta(s.bytes_received,old.bytes_received);}
+function udpDropDiff(s){if(!same()||!key(s))return null;const old=(previous.udp||[]).find(x=>key(x)===key(s));return old?delta(s.socket_drops,old.socket_drops):null;}
+function tcpRate(s){const d=tcpDiff(s),dt=same()?current.tcp_sample_s-previous.tcp_sample_s:0;return d!==null&&dt>0?(d*8/dt/1e6).toFixed(4):null;}
+function ifOld(i){return same()?(previous.interfaces||[]).find(x=>x.name===i.name&&x.ifindex===i.ifindex&&x.mac===i.mac):null;}
+function ifDelta(i,k){const old=ifOld(i);return old?delta(i.counters[k],old.counters[k]):null;}
+function ifRate(i,k){const d=ifDelta(i,k),dt=same()?current.iface_sample_s-previous.iface_sample_s:0;return d!==null&&dt>0?(d*8/dt/1e6).toFixed(4):null;}
+const ep=e=>e?`${e.ip}:${e.port??'*'}`:'—';
+const procs=s=>s.processes.map(p=>p.name+' ('+p.pid+')').join(', ')||'—';
+function norm(x){return String(x||'').replace(/^::ffff:/,'');}
+
+function sensorTrendCell(p){
+  if(samples.length<2)return {text:'5초 측정 필요',cls:'unknown'};
+  const pairs=samples.slice(1).map((b,i)=>[samples[i],b]);
+  const prot=(p.protocol||'').toUpperCase();
+  if((!p.type||p.type==='ethernet')&&prot==='TCP'){
+    const vals=pairs.map(([a,b])=>{
+      const x=(a.tcp||[]).find(s=>norm(s.peer.ip)===norm(p.ip)&&s.peer.port===p.port&&s.state==='ESTAB');
+      const y=(b.tcp||[]).find(s=>norm(s.peer.ip)===norm(p.ip)&&s.peer.port===p.port&&s.state==='ESTAB');
+      return x&&y?delta(y.bytes_received,x.bytes_received):null;
+    });
+    const hasDrop=vals.some(v=>v===0);
+    return {html:`<div class="spark-cell">${makeSpark(vals,'flow')}<span class="spark-note${hasDrop?' alert':''}">${hasDrop?'drop':'steady'}</span></div>`};
+  }
+  if((!p.type||p.type==='ethernet')&&prot==='UDP'){
+    const st=[],lb=[];
+    for(const [a,b] of pairs){
+      const x=(a.udp||[]).find(s=>s.local.port===p.port);
+      const y=(b.udp||[]).find(s=>s.local.port===p.port);
+      const d=x&&y?delta(y.socket_drops,x.socket_drops):null;
+      st.push(!y?'bad':(d>0?'warn':'ok'));
+      lb.push(!y?'missing':'drop Δ '+val(d));
+    }
+    return {html:`<div class="spark-cell">${makeSegBar(st,lb)}</div>`};
+  }
+  if(p.type==='usb'){
+    const st=[],lb=[];
+    for(const [a,b] of pairs){
+      const x=(a.usb||[]).find(u=>usbMatch(p,u));
+      const y=(b.usb||[]).find(u=>usbMatch(p,u));
+      if(!y){st.push('bad');lb.push('disconnected');}
+      else if(x&&x.devnum!==y.devnum){st.push('warn');lb.push('reconnected');}
+      else if(p.min_speed_mbps&&y.speed_mbps!==null&&y.speed_mbps<p.min_speed_mbps){st.push('warn');lb.push(y.speed_mbps+'M');}
+      else{st.push('ok');lb.push(val(y.speed_mbps)+'M');}
+    }
+    return {html:`<div class="spark-cell">${makeSegBar(st,lb)}</div>`};
+  }
+  if(p.type==='can'){
+    const vals=pairs.map(([a,b])=>{
+      const x=(a.interfaces||[]).find(i=>i.name===p.interface);
+      const y=(b.interfaces||[]).find(i=>i.name===p.interface);
+      return x&&y?delta(y.counters.rx_packets,x.counters.rx_packets):null;
+    });
+    const hasDrop=vals.some(v=>v===0);
+    return {html:`<div class="spark-cell">${makeSpark(vals,'flow')}<span class="spark-note${hasDrop?' alert':''}">${hasDrop?'idle/drop':'steady'}</span></div>`};
+  }
+  return {text:'—',cls:'unknown'};
+}
+
+function sensorRows(){return profile.filter(p=>!p.type||p.type==='ethernet').map(p=>{
+  const protocol=p.protocol.toUpperCase();
+  const neigh=(current.neighbors||[]).filter(n=>norm(n.dst)===norm(p.ip));
+  const cache=neigh.map(n=>n.dev+' '+val(n.state)).join(', ')||'기록 없음';
+  const trend=sensorTrendCell(p);
+  if(protocol==='TCP'){
+    const candidates=(current.tcp||[]).filter(s=>norm(s.peer.ip)===norm(p.ip)&&s.peer.port===p.port&&s.state==='ESTAB');
+    if(!candidates.length)return [p.name,p.ip,protocol,p.port,cache,{text:current.tcp===null?'조회 불가':'ESTAB 미관측',cls:'unknown'},trend,'세션 부재만으로 단선 확정 불가'];
+    const ds=candidates.map(tcpDiff),positive=ds.some(d=>d!==null&&d>0),zero=ds.every(d=>d===0);
+    return [p.name,p.ip,protocol,p.port,cache,{text:positive?'TCP 수신 증가':zero?'수신 증가 없음':'연결 확인',cls:positive?'good':zero?'warn':'unknown'},trend,'세션 '+candidates.length+'개 · Δ bytes '+ds.map(val).join(', ')];
+  }
+  const candidates=(current.udp||[]).filter(s=>s.local.port===p.port&&(s.peer.ip==='*'||s.peer.ip==='0.0.0.0'||s.peer.ip==='::'||norm(s.peer.ip)===norm(p.ip)));
+  return [p.name,p.ip,protocol,p.port,cache,{text:'UDP 수신 여부 판정 불가',cls:'unknown'},trend,current.udp===null?'소켓 조회 불가':candidates.length?'로컬 후보 '+candidates.length+'개 · drop '+candidates.map(x=>val(x.socket_drops)).join(', '):'로컬 포트 후보 미관측'];
+});}
+
+function summary(d){
+  const phy=d.interfaces.filter(i=>i.kind==='physical Ethernet'),established=(d.tcp||[]).filter(s=>s.state==='ESTAB'&&!['127.0.0.1','::1'].includes(norm(s.peer.ip)));
+  const rx=established.filter(s=>tcpDiff(s)>0),zero=established.filter(s=>tcpDiff(s)===0);
+  const ups=phy.filter(i=>i.carrier===1),downs=phy.filter(i=>i.carrier===0);
+  const boxes=[
+    ['USB Devices',d.usb===null?'—':(d.usb||[]).filter(u=>u.device_class!=='09'&&!u.path.startsWith('usb')).length,'허브 제외'],
+    ['CAN Interfaces',(d.can||[]).length,'버스 기준'],
+    ['Physical NIC',phy.length?`${ups.length} / ${phy.length}`:'—','carrier UP'],
+    ['TCP ESTAB',d.tcp===null?'—':established.length,'원격 세션'],
+    ['TCP RX Active',same()?rx.length:'미측정','5초 비교'],
+    ['UDP Status','수신 후보만 확인','스트림 미판정']
+  ];
+  $('summarycards').replaceChildren(...boxes.map(([a,b,c])=>{
+    const x=document.createElement('div');x.className='strip-cell';
+    x.innerHTML=`<div class="k">${a}</div><div class="v">${b}</div><div class="s">${c}</div>`;
+    return x;
+  }));
+  const rows=[];
+  for(const i of downs)rows.push([{text:'WARN',cls:'warn'},i.name+' · carrier=0','케이블 / 스위치 링크 확인']);
+  for(const i of phy){for(const k of ['rx_crc_errors','rx_missed_errors','rx_dropped','rx_errors']){const n=ifDelta(i,k);if(n>0)rows.push([{text:'WARN',cls:'warn'},i.name+' · '+k+' +'+n,'드라이버/케이블 오류 증가']);}}
+  for(const [o,b,k,desc] of [[d.udp_counters,previous?.udp_counters,'RcvbufErrors','UDP RcvbufErrors'],[d.udp_counters,previous?.udp_counters,'NoPorts','UDP NoPorts'],[d.softnet,previous?.softnet,'dropped','Kernel softnet drop']]){
+    const n=same()?delta(o?.[k],b?.[k]):null;if(n>0)rows.push([{text:'WARN',cls:'warn'},desc+' +'+n,'호스트 공통 통계']);
+  }
+  if(same())for(const s of zero.slice(0,12))rows.push([{text:'WARN',cls:'warn'},ep(s.peer)+' 수신 증가 없음','주기 송신 센서라면 확인 필요']);
+  for(const i of phy){const n=ifOld(i)?delta(i.carrier_down_count,ifOld(i).carrier_down_count):null;if(n>0)rows.push([{text:'WARN',cls:'warn'},i.name+' · Link down +'+n,'물리 링크 끊김']);}
+  if(same()&&Array.isArray(d.usb)&&Array.isArray(previous.usb)){
+    for(const u of previous.usb){
+      const now=d.usb.find(v=>v.path===u.path);
+      if(!now||now.devnum!==u.devnum||now.vid!==u.vid||now.pid!==u.pid||now.serial!==u.serial)rows.push([{text:'WARN',cls:'warn'},u.path+' · '+val(u.product),'USB 분리/재인식']);
+      else if(now.speed_mbps&&u.speed_mbps&&now.speed_mbps<u.speed_mbps)rows.push([{text:'WARN',cls:'warn'},u.path+' · '+u.speed_mbps+'→'+now.speed_mbps,'USB 속도 저하']);
+    }
+  }
+  if(!same())rows.push([{text:'INFO',cls:'unknown'},'5초 변화량 미측정','Measure 5s 버튼으로 구간 변화 확인']);
+  if(d.errors.length)rows.push([{text:'INFO',cls:'unknown'},d.errors.length+'개 조회 제한 메시지','하단 Diagnostic Scope 확인']);
+  table('findings',['상태','관측 근거','권장 점검'],rows,'관측된 증가 경고 없음');
+}
+
+function usbMatch(p,u){return (!p.path||p.path===u.path)&&(!p.vid||p.vid.toLowerCase()===u.vid)&&(!p.pid||p.pid.toLowerCase()===u.pid)&&(!p.serial||p.serial===u.serial);}
+function extraRows(){return profile.filter(p=>['usb','can'].includes(p.type)).map(p=>{
+  const trend=sensorTrendCell(p);
+  if(p.type==='usb'){
+    const matches=(current.usb||[]).filter(u=>usbMatch(p,u));
+    if(!matches.length)return [p.name,'USB',p.path||p.serial||p.vid+':'+p.pid,{text:'장치 미관측',cls:'warn'},trend,'전원/케이블/허브 확인'];
+    const u=matches[0],slow=p.min_speed_mbps&&u.speed_mbps!==null&&u.speed_mbps<p.min_speed_mbps;
+    return [p.name,'USB',u.path,{text:slow?'속도 미달':'인식 확인',cls:slow?'warn':'good'},trend,val(u.speed_mbps)+' Mbps'];
+  }
+  const c=(current.can||[]).find(c=>c.name===p.interface);
+  if(!c)return [p.name,'CAN',p.interface,{text:'미관측',cls:'warn'},trend,'인터페이스 확인'];
+  const bad=c.admin_up===false||['BUS-OFF','ERROR-PASSIVE','ERROR-WARNING','STOPPED'].includes(c.bus_state);
+  return [p.name,'CAN',c.name,{text:bad?'상태 점검':'관측됨',cls:bad?'warn':'good'},trend,val(c.bus_state||'UP')];
+});}
+
+function compareBaseline(){
+  if(!baseline||!current)return;
+  const b=baseline,d=current,rows=[];
+  function diff(l,k,a,z){if(a!=null&&z!=null&&String(a)!==String(z))rows.push([l,k,val(a),val(z)]);}
+  for(const x of b.interfaces||[]){if(x.kind!=='physical Ethernet'&&x.kind!=='CAN interface')continue;const y=d.interfaces.find(i=>i.name===x.name);if(!y){rows.push([x.name,'인터페이스','관측','미관측']);continue;}for(const k of ['speed_mbps','duplex','carrier','admin_up'])diff(x.name,k,x[k],y[k]);}
+  for(const x of b.usb||[]){if(x.device_class==='09'||x.path.startsWith('usb'))continue;const y=(d.usb||[]).find(i=>i.path===x.path);if(!y){if(d.usb!==null)rows.push([x.path,'USB',x.product||x.vid+':'+x.pid,'미관측']);continue;}for(const k of ['vid','pid','speed_mbps'])diff(x.path,k,x[k],y[k]);}
+  for(const x of b.can||[]){const y=(d.can||[]).find(i=>i.name===x.name);if(y)for(const k of ['bus_state','bitrate'])diff(x.name,k,x[k],y[k]);}
+  table('comparison',['장치','항목','정상 기준','현재'],rows,'차이 없음');
+}
+
+function render(){
+  if(!current)return;
+  const d=current;summary(d);
+  table('expectedExtra',['센서','종류','식별자','관측 결과','5s Trend','근거'],extraRows(),'USB/CAN 프로파일 없음');
+  table('usb',['USB path','장치 / VID:PID','Serial','Speed Mbps','Bus:Dev','Driver','Nodes'],(d.usb||[]).map(u=>[u.path,val(u.manufacturer)+' '+val(u.product)+'\n'+u.vid+':'+u.pid,u.serial,u.speed_mbps,val(u.busnum)+':'+val(u.devnum),u.interfaces.map(x=>x.name+' '+val(x.driver)),u.nodes]));
+  table('can',['Interface','Admin / state','Bitrate','RX / Δ','TX / Δ','RX/TX err','RX/TX drop'],(d.can||[]).map(c=>{const i=d.interfaces.find(i=>i.name===c.name);return [c.name,val(c.admin_up)+' / '+val(c.bus_state),val(c.bitrate),val(c.counters.rx_packets)+' / '+val(ifDelta(i,'rx_packets')),val(c.counters.tx_packets)+' / '+val(ifDelta(i,'tx_packets')),val(c.counters.rx_errors)+' / '+val(c.counters.tx_errors),val(c.counters.rx_dropped)+' / '+val(c.counters.tx_dropped)];}));
+  compareBaseline();
+  table('sensors',['센서','예상 IP','Protocol','Port','Neighbor','관측 결과','5s Trend','근거'],sensorRows(),profileLoaded?'프로파일에 센서가 없습니다.':'프로파일을 선택하세요.');
+  table('ifaces',['Interface','IP / MAC','State / carrier','Speed / duplex','RX / TX Mbps','RX pkts','Err / Drop (Δ)'],d.interfaces.map(i=>[i.name+'\n'+i.kind,val(i.addresses)+'\n'+val(i.mac),val(i.state)+' / '+val(i.carrier),val(i.speed_mbps)+' / '+val(i.duplex),val(ifRate(i,'rx_bytes'))+' / '+val(ifRate(i,'tx_bytes')),i.counters.rx_packets,val(ifDelta(i,'rx_errors'))+' / '+val(ifDelta(i,'rx_dropped'))]));
+  table('tcp',['Local','Remote','Process','RX bytes','Δ bytes','RX Mbps','Recv-Q','RTT ms','Retrans'],(d.tcp||[]).filter(s=>s.state==='ESTAB').map(s=>[ep(s.local),ep(s.peer),procs(s),s.bytes_received,tcpDiff(s),tcpRate(s),s.recv_q,s.rtt,s.retrans]));
+  table('udp',['Local','Peer','Process','State','Recv-Q','Buffer','Drops','Drops Δ'],(d.udp||[]).map(s=>[ep(s.local),ep(s.peer),procs(s),s.state,s.recv_q,s.receive_buffer,s.socket_drops,udpDropDiff(s)]));
+  const metrics=[['UDP','InDatagrams',d.udp_counters,previous?.udp_counters],['UDP','InErrors',d.udp_counters,previous?.udp_counters],['UDP','RcvbufErrors',d.udp_counters,previous?.udp_counters],['UDP','NoPorts',d.udp_counters,previous?.udp_counters],['TCP','RetransSegs',d.tcp_counters,previous?.tcp_counters],['Softnet','dropped',d.softnet,previous?.softnet]];
+  table('errors',['Scope','Metric','누적','증가량'],metrics.map(([s,k,o,b])=>[s,k,o?.[k],same()?delta(o?.[k],b?.[k]):null]));
+  table('neighbors',['Interface','IP','MAC','State'],(d.neighbors||[]).map(n=>[n.dev,n.dst,n.lladdr,n.state]));
+  table('routes',['Destination','Gateway','Interface','Source','Metric'],(d.routes||[]).map(r=>[r.dst,r.gateway,r.dev,r.prefsrc,r.metric]));
+  $('limitations').textContent=[`Host: ${d.hostname} | UID: ${d.uid} | NS: ${d.network_namespace}`,`Wall: ${d.collection_wall_ms} ms | CPU: ${d.python_cpu_ms} ms`,...d.limitations,...d.errors.map(e=>'QUERY: '+e)].join('\n');
+  $('export').disabled=false;
+}
+
+function renderTimeline(){
+  if(samples.length<2){$('timelineStatus').textContent=samples.length?'유효 구간 없음':'미측정';table('timeline',['항목'],[]);return;}
+  const first=samples[0],last=samples[samples.length-1],pairs=samples.slice(1).map((b,i)=>[samples[i],b]);
+  const valid=(a,b)=>a.boot_id&&a.boot_id===b.boot_id&&a.hostname===b.hostname&&a.network_namespace===b.network_namespace;
+  const rows=[];
+  const add=(label,metric,get,warn,sparkMode)=>{
+    const raw=pairs.map(([a,b])=>valid(a,b)?get(a,b):null);
+    const cells=raw.map(v=>({text:val(v),cls:'mono'+(v==null?' unknown':warn&&warn(v)?' anom':'')}));
+    const trendCell=sparkMode?{html:`<div class="spark-cell">${makeSpark(raw,sparkMode)}</div>`}:{text:'—',cls:'unknown'};
+    rows.push([{text:label,cls:'mono'},{text:metric,cls:'mono'},...cells,trendCell]);
+  };
+  const getIf=(a,i)=>a.interfaces.find(x=>x.name===i.name&&x.ifindex===i.ifindex&&x.mac===i.mac);
+  const ifs=new Map();for(const a of samples)for(const i of a.interfaces)if(['physical Ethernet','CAN interface'].includes(i.kind))ifs.set(JSON.stringify([i.name,i.ifindex,i.mac]),i);
+  for(const i of ifs.values()){
+    const c=(a,b,k)=>delta(getIf(b,i)?.counters[k],getIf(a,i)?.counters[k]);
+    add(i.name,'RX pkts Δ',(a,b)=>c(a,b,'rx_packets'),v=>v===0,'flow');
+    add(i.name,'RX Mbps',(a,b)=>{const d=c(a,b,'rx_bytes'),t=b.iface_sample_s-a.iface_sample_s;return d!==null&&t>0?+(8*d/t/1e6).toFixed(4):null;},v=>v===0,'rate');
+    for(const k of ['rx_errors','rx_dropped'])add(i.name,k+' Δ',(a,b)=>c(a,b,k),v=>v>0,'error');
+  }
+  const tcp=new Map();for(const a of samples)for(const t of a.tcp||[])if(t.state==='ESTAB'&&key(t)&&!['127.0.0.1','::1'].includes(norm(t.peer.ip)))tcp.set(key(t),t);
+  for(const t of [...tcp.values()].slice(0,50)){
+    const find=a=>a.tcp?.find(x=>key(x)===key(t)&&x.state==='ESTAB');
+    add('TCP '+ep(t.peer),'RX bytes Δ',(a,b)=>delta(find(b)?.bytes_received,find(a)?.bytes_received),v=>v===0,'flow');
+  }
+  const dt=last.monotonic_s-first.monotonic_s;
+  $('timelineStatus').textContent=`${samples.length}/6회 · ${dt.toFixed(2)}s · max ${Math.max(...samples.map(s=>s.collection_wall_ms))}ms`;
+  table('timeline',['Target','Metric',...pairs.map(([a,b],i)=>`${i+1}구간 (${(b.monotonic_s-a.monotonic_s).toFixed(2)}s)`),'Trend (5s)'],rows);
+}
+
+/* Sysinfo parser & renderer */
+function parseSysinfo(raw){
+  const secs=[];let cur=null;
+  for(const line of raw.split(/\r?\n/)){
+    const m=line.match(/^===\s+(.+?)\s+===$/);
+    if(m){cur={name:m[1],lines:[]};secs.push(cur);}
+    else if(cur)cur.lines.push(line);
+  }
+  return secs;
+}
+function renderSysinfo(raw, ts){
+  sysRawText=raw;$('sysRaw').textContent=raw;$('sysExport').disabled=false;
+  const secs=parseSysinfo(raw);
+  const kvMap={};
+  for(const s of secs)for(const l of s.lines){
+    const m=l.match(/^([A-Za-z0-9_/-]+):?\s{2,}(.+)$/);
+    if(m&&!kvMap[m[1]])kvMap[m[1]]=m[2].trim();
+  }
+  const facts=[
+    ['Host',kvMap.Hostname||'—',connectedTarget||'ssh'],
+    ['OS',kvMap.OS||'—',kvMap.Arch||''],
+    ['Kernel',kvMap.Kernel?kvMap.Kernel.split(' ')[1]||kvMap.Kernel:'—',''],
+    ['CPU',kvMap['Model name']||kvMap.Model||kvMap.model||'—',(kvMap['CPU(s)']||kvMap.CPUs||'?')+' threads'],
+    ['Memory',kvMap.MemTotal||'—','avail '+(kvMap.MemAvailable||'—')],
+    ['Uptime',kvMap.Uptime?kvMap.Uptime.split(',')[0]:'—','']
+  ];
+  $('sysFacts').replaceChildren(...facts.map(([k,v,s])=>{
+    const d=document.createElement('div');d.className='strip-cell';
+    d.innerHTML=`<div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div>`;
+    return d;
+  }));
+  $('sysSections').replaceChildren(...secs.map(s=>{
+    const p=document.createElement('div');p.className='panel';
+    const h=document.createElement('div');h.className='panel-head';
+    h.innerHTML=`<h2>${s.name}</h2><span>${ts}</span>`;
+    const body=document.createElement('div');body.className='panel-body';
+    const pre=document.createElement('pre');pre.textContent=s.lines.join('\n').trim()||'(empty)';
+    body.append(pre);p.append(h,body);return p;
+  }));
+}
+
+function setBusy(v){busy=v;for(const id of ['snap','measure','logs','sysCollect','connectBtn'])if($(id))$(id).disabled=v;}
+async function request(path, opts={}){
+  const r=await fetch(path,{...opts,headers:{'X-Diagnostic-Token':token,...(opts.headers||{})},cache:'no-store',credentials:'omit'});
+  const data=await r.json().catch(()=>({error:'HTTP '+r.status}));
+  if(!r.ok)throw Object.assign(new Error(data.error||('HTTP '+r.status)),{status:r.status,data});
+  return data;
+}
+function status(s,cls='muted'){$('status').textContent=s;$('status').className='run-meta '+cls;}
+
+async function doConnect(trust=false){
+  if(busy)return;setBusy(true);
+  const host=$('cfgHost').value.trim(),port=parseInt($('cfgPort').value.trim()||'22',10),user=$('cfgUser').value.trim(),password=$('cfgPw').value;
+  $('connStatus').textContent='● Connecting...';$('connStatus').className='conn-status';
+  try{
+    const res=await request('/api/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({host,port,user,password,trust_hostkey:trust})});
+    connectedTarget=`${res.user}@${res.host}:${res.port}`;
+    $('connStatus').textContent=`● Connected (${connectedTarget})`;$('connStatus').className='conn-status ok';
+    $('headerTarget').textContent=`host:${res.host} user:${res.user} port:${res.port} · read-only ssh`;
+  }catch(e){
+    if(e.status===409&&e.data?.need_trust){
+      setBusy(false);
+      if(confirm(`최초 접속입니다. 아래 SSH 호스트 키 지문을 신뢰하고 저장할까요?\n\n${e.data.key_type} ${e.data.fingerprint}`)){
+        return doConnect(true);
+      }
+      $('connStatus').textContent='● Host key rejected';$('connStatus').className='conn-status bad';
+      return;
+    }
+    $('connStatus').textContent='● '+e.message;$('connStatus').className='conn-status bad';
+  }finally{setBusy(false);}
+}
+$('connectBtn').onclick=()=>doConnect(false);
+
+async function snapshotAction(measure){
+  if(busy)return;setBusy(true);samples=[];
+  try{
+    status('로봇 통계 조회 중…');
+    if(!measure){
+      const a=await request('/api/snapshot');previous=current;current=a;render();renderTimeline();
+      status(`${current.hostname} | ${current.collection_wall_ms} ms`,current.errors.length?'warn':'good');return;
+    }
+    for(let i=0;i<6;i++){
+      if(i)await new Promise(r=>setTimeout(r,1050));
+      status(`5초 측정 중 ${i+1}/6`);
+      const a=await request(i===0?'/api/measure-start':i===5?'/api/measure-end':'/api/sample');
+      samples.push(a);if(i===0){previous=null;current=a;render();}
+      if(a.collection_wall_ms>500&&i<5)throw Error('응답 500ms 초과 · 안전 중단');
+    }
+    previous=samples[0];current=samples[5];render();renderTimeline();
+    status(`${current.hostname} | 6회 완료 · ${(current.monotonic_s-previous.monotonic_s).toFixed(2)}s`,samples.some(s=>s.errors.length)?'warn':'good');
+  }catch(e){renderTimeline();status(e.message,'bad');}finally{setBusy(false);}
+}
+$('snap').onclick=()=>snapshotAction(false);
+$('measure').onclick=()=>snapshotAction(true);
+
+$('logs').onclick=async()=>{
+  if(busy)return;setBusy(true);
+  try{
+    status('로그 조회 중…');logs=await request('/api/logs');$('logdata').textContent=JSON.stringify(logs,null,2);
+    table('logevents',['유형','라인 수'],Object.entries(logs.event_counts||{}).map(([k,v])=>[k,v]));
+    table('logsummary',['종류','수량','최근'],Object.entries(logs.groups||{}).map(([k,v])=>[k,v===null?'불가':v.length,v?.slice(-3).join('\n')]));
+    status('로그 조회 완료',logs.errors.length?'warn':'good');
+  }catch(e){status(e.message,'bad');}finally{setBusy(false);}
+};
+
+$('sysCollect').onclick=async()=>{
+  if(busy)return;setBusy(true);
+  $('sysStatus').textContent='sysinfo 수집 중…';$('sysStatus').className='run-meta';
+  try{
+    const d=await request('/api/sysinfo');
+    renderSysinfo(d.raw,d.timestamp);
+    $('sysStatus').textContent='수집 완료 · '+d.timestamp;$('sysStatus').className='run-meta good';
+  }catch(e){$('sysStatus').textContent=e.message;$('sysStatus').className='run-meta bad';}finally{setBusy(false);}
+};
+
+$('sysExport').onclick=async()=>{
+  if(!sysRawText||busy)return;setBusy(true);
+  try{
+    const d=await request('/api/export-sysinfo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({raw:sysRawText,source:connectedTarget||'ssh'})});
+    $('sysStatus').textContent='저장 완료: '+d.path;$('sysStatus').className='run-meta good';
+  }catch(e){$('sysStatus').textContent=e.message;$('sysStatus').className='run-meta bad';}finally{setBusy(false);}
+};
+
+$('export').onclick=async()=>{
+  if(!current||busy)return;setBusy(true);
+  try{
+    const d=await request('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({snapshot:current,previous,profile,logs,samples})});
+    status('저장 완료: '+d.path,'good');
+  }catch(e){status(e.message,'bad');}finally{setBusy(false);}
+};
+
+$('profile').onchange=async e=>{
+  try{
+    const f=e.target.files[0];if(!f)return;
+    const data=JSON.parse(await f.text());
+    if(!Array.isArray(data.sensors))throw Error('sensors 배열 필요');
+    profile=data.sensors;profileLoaded=true;$('profileStatus').textContent=`${profile.length}개 센서 로드됨`;render();
+  }catch(err){$('profileStatus').textContent='오류: '+err.message;}
+};
+
+$('baseline').onchange=async e=>{
+  try{
+    const f=e.target.files[0];if(!f)return;
+    const a=JSON.parse(await f.text());baseline=a.snapshot||a;
+    if(current)compareBaseline();else $('comparison').textContent='기준 파일 로드 완료';
+  }catch(err){$('comparison').textContent='오류: '+err.message;}
+};
+
+(async()=>{
+  if(!token){status('터미널에 출력된 토큰 URL로 접속하세요.','warn');setBusy(true);return;}
+  try{
+    const c=await request('/api/config');
+    if(c.host)$('cfgHost').value=c.host;
+    if(c.port)$('cfgPort').value=c.port;
+    if(c.user)$('cfgUser').value=c.user;
+    if(c.connected){
+      connectedTarget=`${c.user}@${c.host}:${c.port}`;
+      $('connStatus').textContent=`● Configured (${connectedTarget})`;$('connStatus').className='conn-status ok';
+      $('headerTarget').textContent=`host:${c.host} user:${c.user} port:${c.port} · read-only ssh`;
+    }
+  }catch(_){}
+})();
+</script>
+</body>
+</html>

@@ -233,7 +233,11 @@ Tbl (Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like 'PCI\*' } |
 
 Sec 'GPU / Display / Accelerators'
 Sub 'adapters [table]'
-Tbl (Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, @{n='VRAM_GB';e={[math]::Round($_.AdapterRAM/1GB,1)}}, VideoModeDescription)
+$vram = @{}
+Get-ItemProperty 'HKLM:\SYSTEM\ControlSet001\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\00*' -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($_.DriverDesc -and $_.'HardwareInformation.qwMemorySize') { $vram[$_.DriverDesc] = [int64]$_.'HardwareInformation.qwMemorySize' }
+}
+Tbl (Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, @{n='VRAM_GB';e={[math]::Round((&{if($vram.ContainsKey($_.Name)){$vram[$_.Name]}else{$_.AdapterRAM}})/1GB,1)}}, VideoModeDescription)
 
 Sec 'Thermal / Power'
 $tz = @(Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature)

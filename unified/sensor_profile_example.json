@@ -1,0 +1,11 @@
+{
+  "robot_model": "EXAMPLE ONLY - replace with actual configuration",
+  "sensors": [
+    {"name": "Front LiDAR (example)", "type": "ethernet", "ip": "192.168.7.21", "protocol": "TCP", "port": 2112},
+    {"name": "Rear LiDAR (example)", "type": "ethernet", "ip": "192.168.7.22", "protocol": "TCP", "port": 2112},
+    {"name": "3D LiDAR (example)", "type": "ethernet", "ip": "192.168.7.30", "protocol": "UDP", "port": 2368},
+    {"name": "USB camera (example)", "type": "usb", "path": "2-3", "min_speed_mbps": 5000},
+    {"name": "USB serial IMU (example)", "type": "usb", "path": "1-2"},
+    {"name": "Drive CAN bus (example)", "type": "can", "interface": "can0", "bitrate": 500000}
+  ]
+}

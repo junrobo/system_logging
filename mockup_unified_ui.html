@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot Field Inspector — 192.168.7.3</title>
+<style>
+:root{
+  --bg:#f3f5f8;
+  --surface:#ffffff;
+  --surface-alt:#f7f9fc;
+  --ink:#111827;
+  --muted:#526071;
+  --line:#d3dbe4;
+  --line-soft:#e5eaf0;
+  --navy:#0b1f3a;
+  --navy-border:#1a365d;
+  --primary:#1652a0;
+  --orange:#f36f21;
+  --ok:#116329;
+  --ok-bg:#dafbe1;
+  --warn:#9a4400;
+  --warn-bg:#fff1e5;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 var(--sans)}
+
+/* Top Bar */
+.topbar{
+  background:var(--navy);color:#f8fafc;
+  border-bottom:2px solid var(--orange);
+  padding:0 20px;height:46px;
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+}
+.brand{display:flex;align-items:center;gap:14px}
+.brand strong{font-size:14px;font-weight:700;letter-spacing:-.01em;color:#ffffff}
+.brand strong::before{
+  content:"";display:inline-block;width:8px;height:8px;
+  background:var(--orange);margin-right:8px;vertical-align:1px;
+}
+.target-meta{font:12px var(--mono);color:#94a3b8}
+.target-meta span{color:#e2e8f0}
+
+.nav-tabs{display:flex;height:100%;gap:2px}
+.tab-btn{
+  background:transparent;border:none;border-bottom:3px solid transparent;
+  color:#cbd5e1;padding:0 14px;font:500 13px var(--sans);cursor:pointer;height:100%;
+}
+.tab-btn:hover{color:#ffffff;background:rgba(255,255,255,.06)}
+.tab-btn.active{color:#ffffff;font-weight:600;border-bottom-color:var(--orange);background:rgba(255,255,255,.08)}
+
+.wrap{max-width:1360px;margin:0 auto;padding:16px 20px 40px}
+
+/* Toolbar */
+.toolbar{
+  background:var(--surface);border:1px solid var(--line);border-radius:4px;
+  padding:10px 12px;margin-bottom:12px;
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
+}
+.btn-group{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+button,label.btn{
+  font:500 12px var(--sans);color:var(--ink);background:var(--surface-alt);
+  border:1px solid var(--line);border-radius:4px;padding:6px 11px;cursor:pointer;
+}
+button:hover,label.btn:hover{background:#eef1f4}
+button.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+button.primary:hover{filter:brightness(1.08)}
+.run-meta{font:12px var(--mono);color:var(--muted)}
+
+.tab-panel{display:none}
+.tab-panel.active{display:block}
+
+/* Strip Summary */
+.strip{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));
+  background:var(--surface);border:1px solid var(--line);border-radius:4px;
+  margin-bottom:12px;overflow:hidden;
+}
+.strip-cell{
+  padding:9px 12px;border-right:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft);
+}
+.strip-cell .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.strip-cell .v{font:600 14px var(--mono);margin-top:2px;color:var(--ink)}
+.strip-cell .s{font:11px var(--mono);color:var(--muted);margin-top:2px}
+
+/* Panels */
+.panel{
+  background:var(--surface);border:1px solid var(--line);border-radius:4px;
+  margin-bottom:12px;
+}
+.panel-head{
+  padding:8px 12px;border-bottom:1px solid var(--line);background:var(--surface-alt);
+  display:flex;justify-content:space-between;align-items:center;
+}
+.panel-head h2{margin:0;font-size:13px;font-weight:600}
+.panel-head span{font:11px var(--mono);color:var(--muted)}
+
+.grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:12px}
+
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{padding:6px 12px;border-bottom:1px solid var(--line-soft);text-align:left;vertical-align:top}
+tr:last-child td{border-bottom:none}
+th{font:600 11.5px var(--sans);color:var(--muted);background:#fafbfc;white-space:nowrap}
+td.mono, .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+table.kv th{width:34%;font-weight:500}
+table.kv td{font-family:var(--mono);font-size:12px}
+
+.tag{
+  display:inline-block;padding:1px 6px;border-radius:3px;
+  font:600 11px var(--mono);letter-spacing:.02em;
+}
+.tag.ok{background:var(--ok-bg);color:var(--ok)}
+.tag.warn{background:var(--warn-bg);color:var(--warn)}
+.spark-cell{display:flex;align-items:center;gap:8px;min-width:165px}
+.spark-note{font:600 11px var(--mono);color:var(--muted)}
+.spark-note.alert{color:var(--orange)}
+td.anom{background:var(--warn-bg);color:var(--warn);font-weight:700}
+.segbar{display:inline-flex;gap:3px;align-items:center}
+.seg{width:14px;height:12px;border-radius:2px;background:var(--primary)}
+.seg.warn{background:var(--orange)}
+.seg.bad{background:#c92a2a}
+
+/* Connection Bar */
+.conn-bar{
+  background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--orange);
+  border-radius:4px;padding:10px 12px;margin-bottom:12px;
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
+}
+.conn-fields{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.conn-field{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
+.conn-field input{
+  font:12px var(--mono);padding:5px 8px;border:1px solid var(--line);border-radius:4px;
+  background:#fff;color:var(--ink);
+}
+.conn-field input.w-ip{width:130px}
+.conn-field input.w-port{width:62px}
+.conn-field input.w-user{width:100px}
+.conn-field input.w-pw{width:125px}
+.conn-status{font:600 12px var(--mono);color:var(--ok)}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <strong>Robot Field Inspector</strong>
+    <span class="target-meta">host:<span>192.168.0.10</span> user:<span>ubuntu</span> mode:<span>read-only ssh</span></span>
+  </div>
+  <nav class="nav-tabs" role="tablist">
+    <button class="tab-btn active" data-tab="field" onclick="switchTab('field')">Field Diagnostics</button>
+    <button class="tab-btn" data-tab="sysinfo" onclick="switchTab('sysinfo')">System Info (sysinfo)</button>
+  </nav>
+</header>
+
+<main class="wrap">
+
+  <div class="conn-bar">
+    <div class="conn-fields">
+      <label class="conn-field">IP <input class="w-ip" type="text" value="192.168.0.10" placeholder="192.168.0.10"></label>
+      <label class="conn-field">Port <input class="w-port" type="text" value="22"></label>
+      <label class="conn-field">User <input class="w-user" type="text" value="ubuntu" placeholder="username"></label>
+      <label class="conn-field">Password <input class="w-pw" type="password" value="" placeholder="SSH password (or key)"></label>
+      <button class="primary">Connect</button>
+    </div>
+    <div class="conn-status">● Connected (ubuntu@192.168.0.10:22)</div>
+  </div>
+
+  <!-- TAB 1: Field Diagnostics -->
+  <div id="tab-field" class="tab-panel active">
+    <div class="toolbar">
+      <div class="btn-group">
+        <button class="primary">Snapshot</button>
+        <button>Measure 5s (6 samples)</button>
+        <button>Journal Logs</button>
+        <button>Export JSON</button>
+        <label class="btn">Compare Baseline...</label>
+      </div>
+      <div class="run-meta">last: 23:58:14 · 6 samples (avg 1.04s) · profile: sensor_profile.json</div>
+    </div>
+
+    <div class="strip">
+      <div class="strip-cell">
+        <div class="k">Ethernet (eth0)</div>
+        <div class="v">1000 Mbps UP</div>
+        <div class="s">rx_dropped Δ 0</div>
+      </div>
+      <div class="strip-cell">
+        <div class="k">TCP Sockets</div>
+        <div class="v">1 ESTAB</div>
+        <div class="s">192.168.7.21:2112 +4.2MB</div>
+      </div>
+      <div class="strip-cell">
+        <div class="k">USB Devices</div>
+        <div class="v">1 WARN</div>
+        <div class="s">port 2-3 @ 480M (exp 5000M)</div>
+      </div>
+      <div class="strip-cell">
+        <div class="k">CAN Bus (can0)</div>
+        <div class="v">UP 500k</div>
+        <div class="s">rx +1240 · err Δ 0</div>
+      </div>
+      <div class="strip-cell">
+        <div class="k">Host Load</div>
+        <div class="v">1.42 / 24%</div>
+        <div class="s">mem avail 20.6 GiB</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Sensor Profile Check</h2>
+        <span>4 configured · sparkline (TCP/CAN) &amp; 5s state bar (USB/UDP)</span>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Sensor</th><th>Type</th><th>Endpoint / Path</th><th>Status</th><th>5s Trend</th><th>Evidence</th></tr>
+        </thead>
+        <tbody id="sensor-body"></tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>1s Interval Timeline (5 intervals)</h2>
+        <span>boot_id matched · orange = drop or spike</span>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Target</th><th>Metric</th><th>0–1s</th><th>1–2s</th><th>2–3s</th><th>3–4s</th><th>4–5s</th><th>Trend (5s)</th></tr>
+        </thead>
+        <tbody id="timeline-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- TAB 2: Sysinfo -->
+  <div id="tab-sysinfo" class="tab-panel">
+    <div class="toolbar">
+      <div class="btn-group">
+        <button class="primary">Collect Sysinfo</button>
+        <button>Save sysinfo.html</button>
+        <button>Generate Repro Bundle (--repro)</button>
+      </div>
+      <div class="run-meta">target: robot-amr-01 (linux/amd64) · collected in 420 ms</div>
+    </div>
+
+    <div class="strip">
+      <div class="strip-cell"><div class="k">Host</div><div class="v">robot-amr-01</div><div class="s">uptime 4d 20h 15m</div></div>
+      <div class="strip-cell"><div class="k">CPU</div><div class="v">i7-13700H</div><div class="s">14C / 20T · load 24%</div></div>
+      <div class="strip-cell"><div class="k">Memory</div><div class="v">32.0 GiB</div><div class="s">avail 20.6 GiB DDR5</div></div>
+      <div class="strip-cell"><div class="k">GPU</div><div class="v">RTX 4060</div><div class="s">VRAM 8.0 GB</div></div>
+      <div class="strip-cell"><div class="k">Storage (/)</div><div class="v">412 GB free</div><div class="s">NVMe 953.9 GB</div></div>
+      <div class="strip-cell"><div class="k">OS / Kernel</div><div class="v">Ubuntu 22.04</div><div class="s">5.15.0-rt</div></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-head"><h2>System &amp; Hardware</h2><span>DMI / sysfs</span></div>
+        <table class="kv">
+          <tr><th>Board</th><td>Advantech IPC (BIOS 2025-11-10)</td></tr>
+          <tr><th>CPU</th><td>13th Gen Intel Core i7-13700H</td></tr>
+          <tr><th>Memory Modules</th><td>Samsung 16GB DDR5-5600 x 2</td></tr>
+          <tr><th>NVMe Disk</th><td>SAMSUNG MZVL21T0HCLR (953.9 GB, Healthy)</td></tr>
+          <tr><th>GPU Driver</th><td>NVIDIA 550.90.07 (CUDA 12.4)</td></tr>
+          <tr><th>USB Controller</th><td>Intel Raptor Lake xHCI 1.20</td></tr>
+          <tr><th>CAN Adapter</th><td>Peak-System PCAN-USB (can0)</td></tr>
+        </table>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Thermal / Load / Top Processes</h2><span>/sys/class/hwmon</span></div>
+        <table class="kv">
+          <tr><th>CPU Package</th><td>52.0 C</td></tr>
+          <tr><th>NVMe Temp</th><td>39.0 C</td></tr>
+          <tr><th>Power</th><td>AC Online (24V DC)</td></tr>
+        </table>
+        <table>
+          <thead><tr><th>PID</th><th>Process</th><th>CPU %</th><th>Mem MB</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">1842</td><td class="mono">lidar_driver_node</td><td class="mono">11.4</td><td class="mono">218</td></tr>
+            <tr><td class="mono">1905</td><td class="mono">slam_toolbox</td><td class="mono">8.2</td><td class="mono">640</td></tr>
+            <tr><td class="mono">2011</td><td class="mono">realsense2_camera</td><td class="mono">4.1</td><td class="mono">310</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Software Environment</h2><span>PATH / ROS2</span></div>
+      <div class="grid-2">
+        <table class="kv">
+          <tr><th>Python</th><td>3.10.12</td></tr>
+          <tr><th>ROS2</th><td>humble (rclcpp / rclpy)</td></tr>
+        </table>
+        <table class="kv">
+          <tr><th>GCC / CMake</th><td>gcc 11.4.0 / cmake 3.22.1</td></tr>
+          <tr><th>Git / Docker</th><td>git 2.34.1 / docker 26.1.0</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+function switchTab(name){
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.toggle('active', b.dataset.tab===name));
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.toggle('active', p.id==='tab-'+name));
+}
+
+function makeSpark(vals, mode){
+  const w=96, h=22, pad=4;
+  const max=Math.max(...vals, 1), min=mode==='error'?0:Math.min(...vals);
+  const span=(max-min)||1;
+  const pts=vals.map((v,i)=>{
+    const x=pad + i*(w-pad*2)/(vals.length-1);
+    const y=h-pad - ((v-min)/span)*(h-pad*2);
+    return {x, y, v, i};
+  });
+  const isAnom = i => mode==='error' ? vals[i]>0 : vals[i]===0;
+  const hasAnom = vals.some((_,i)=>isAnom(i));
+  const stroke = hasAnom ? '#f36f21' : '#1652a0';
+  const line = pts.map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const dots = pts.map(p=>{
+    const anom=isAnom(p.i);
+    const r=anom?3.4:2.2;
+    const fill=anom?'#f36f21':stroke;
+    return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r}" fill="${fill}"><title>${p.i}-${p.i+1}s: ${p.v}</title></circle>`;
+  }).join('');
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">
+    <line x1="${pad}" y1="${h-pad}" x2="${w-pad}" y2="${h-pad}" stroke="#e5eaf0" stroke-width="1"/>
+    <polyline fill="none" stroke="${stroke}" stroke-width="1.6" points="${line}"/>
+    ${dots}
+  </svg>`;
+}
+
+function makeSegBar(states, labels){
+  return `<span class="segbar">${states.map((s,i)=>{
+    const cls = s==='ok'?'':(s==='warn'?' warn':' bad');
+    return `<span class="seg${cls}" title="${i}-${i+1}s: ${labels[i]}"></span>`;
+  }).join('')}</span>`;
+}
+
+const sensorRows=[
+  {
+    name:'Front LiDAR', type:'TCP', ep:'192.168.7.21:2112', status:'WARN', cls:'warn',
+    trend:`<div class="spark-cell">${makeSpark([854120,861400,0,858200,860110],'flow')}<span class="spark-note alert">drop @ 2-3s</span></div>`,
+    ev:'ESTAB · rx_bytes +3,433,830 (1 interval = 0)'
+  },
+  {
+    name:'3D LiDAR', type:'UDP', ep:'0.0.0.0:2368', status:'OK', cls:'ok',
+    trend:`<div class="spark-cell">${makeSegBar(['ok','ok','ok','ok','ok'],['drop 0','drop 0','drop 0','drop 0','drop 0'])}<span class="spark-note">drops Δ 0</span></div>`,
+    ev:'UNCONN/listen · socket_drops Δ 0'
+  },
+  {
+    name:'USB Camera', type:'USB', ep:'2-3 (uvcvideo)', status:'WARN', cls:'warn',
+    trend:`<div class="spark-cell">${makeSegBar(['ok','ok','warn','warn','warn'],['5000M','5000M','480M','480M','480M'])}<span class="spark-note alert">480M @ 2-5s</span></div>`,
+    ev:'speed=480 Mbps (expected >= 5000 Mbps)'
+  },
+  {
+    name:'Drive CAN', type:'CAN', ep:'can0', status:'OK', cls:'ok',
+    trend:`<div class="spark-cell">${makeSpark([248,250,246,249,247],'flow')}<span class="spark-note">steady</span></div>`,
+    ev:'UP · rx_packets +1240 · rx_errors Δ 0'
+  }
+];
+
+document.getElementById('sensor-body').innerHTML = sensorRows.map(r=>`<tr>
+  <td>${r.name}</td>
+  <td class="mono">${r.type}</td>
+  <td class="mono">${r.ep}</td>
+  <td><span class="tag ${r.cls}">${r.status}</span></td>
+  <td>${r.trend}</td>
+  <td class="mono">${r.ev}</td>
+</tr>`).join('');
+
+const timelineRows=[
+  {target:'eth0', metric:'RX Mbps', vals:[6.84, 6.91, 1.12, 6.88, 6.90], mode:'rate', note:'dip @ 2-3s', alert:false},
+  {target:'eth0', metric:'rx_dropped Δ', vals:[0, 0, 14, 0, 0], mode:'error', note:'spike @ 2-3s', alert:true},
+  {target:'192.168.7.21:2112', metric:'RX bytes Δ', vals:[854120, 861400, 0, 858200, 860110], mode:'flow', note:'drop @ 2-3s', alert:true},
+  {target:'can0', metric:'RX packets Δ', vals:[248, 250, 246, 249, 247], mode:'flow', note:'steady', alert:false}
+];
+
+document.getElementById('timeline-body').innerHTML = timelineRows.map(r=>{
+  const cells = r.vals.map(v=>{
+    const anom = (r.mode==='error' && v>0) || (r.mode==='flow' && v===0);
+    return `<td class="mono${anom?' anom':''}">${v.toLocaleString()}</td>`;
+  }).join('');
+  return `<tr>
+    <td class="mono">${r.target}</td>
+    <td class="mono">${r.metric}</td>
+    ${cells}
+    <td><div class="spark-cell">${makeSpark(r.vals, r.mode)}<span class="spark-note${r.alert?' alert':''}">${r.note}</span></div></td>
+  </tr>`;
+}).join('');
+</script>
+</body>
+</html>
