@@ -155,6 +155,7 @@ footer{color:var(--muted);font-size:12px;padding:8px 0}
       <label class="conn-field">Port <input id="cfgPort" class="w-port" type="text" value="22"></label>
       <label class="conn-field">User <input id="cfgUser" class="w-user" type="text" placeholder="ubuntu"></label>
       <label class="conn-field">Password <input id="cfgPw" class="w-pw" type="password" placeholder="SSH password (blank = key)"></label>
+      <label class="conn-field" title="접속 비밀번호로 로봇에서 sudo를 실행합니다. 읽기 전용 작업 두 가지(소켓 소유 프로세스 조회, 패킷 헤더 집계)에만 사용합니다."><input id="cfgSudo" type="checkbox" checked style="width:auto"> sudo 사용</label>
       <button id="connectBtn" class="primary">Connect</button>
     </div>
     <div id="connStatus" class="conn-status">● Not connected</div>
@@ -164,9 +165,13 @@ footer{color:var(--muted);font-size:12px;padding:8px 0}
   <div id="tab-field" class="tab-panel active">
     <div class="toolbar">
       <div class="btn-group">
-        <button id="snap" class="primary">Snapshot</button>
+        <button id="diagnose" class="primary" title="5초 측정, 로그 조회, ROS 2 센서 식별까지 한 번에 실행합니다">전체 진단 (약 25초)</button>
+        <button id="snap">Snapshot</button>
         <button id="measure">Measure 5s (6 samples)</button>
         <button id="logs">Journal Logs</button>
+        <button id="traffic" title="sudo로 패킷 헤더만 3초간 세어 장치(IP)별 수신량을 봅니다. ROS 통신에는 참여하지 않습니다.">Device Traffic (sudo)</button>
+        <button id="lidarInfo" title="SICK 라이다에 직접 접속해 모델명·펌웨어를 읽습니다. 읽기 전용이며 전체 진단에는 포함되지 않습니다.">Lidar Model Query (SICK)</button>
+        <button id="identify" title="ROS 2 노드·센서 토픽과 IP 단서를 조회합니다 (sudo 불필요)">Identify Sensors (ROS 2)</button>
         <button id="export" disabled>Export JSON</button>
         <label class="btn">Compare Baseline <input id="baseline" type="file" accept=".json,application/json"></label>
       </div>
@@ -174,6 +179,19 @@ footer{color:var(--muted);font-size:12px;padding:8px 0}
     </div>
 
     <div id="summarycards" class="strip"></div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>연결 장치 한눈에 보기</h2><span id="overviewStatus">미조회</span></div>
+      <div id="overview"></div>
+      <div class="panel-body muted" id="overviewNote" style="white-space:pre-wrap">"전체 진단" 버튼을 누르면 로봇에 연결된 장치가 무엇이고 정상인지 한 줄씩 표시됩니다.</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>센서 스펙</h2><span id="specStatus">미조회</span></div>
+      <div id="specs"></div>
+      <div class="panel-body muted" style="white-space:pre-wrap">USB 정보는 로봇 리눅스가 보관 중인 값, 라이다 값은 라이다가 로봇으로 보내는 패킷의 머리 부분(sudo 패킷 집계 필요), 설정값은 ROS 파라미터 파일에서 읽습니다. 센서로 새 연결을 만들거나 토픽을 구독하지 않습니다.
+라이다 모델명은 "Lidar Model Query" 버튼을 눌렀을 때만 라이다에 직접 물어 읽습니다(읽기 전용, 전체 진단에는 미포함). 정확도 같은 카탈로그 값은 장치가 알려 주지 않으므로 표시하지 않습니다. 카메라는 지원 모드 목록이며, 지금 쓰는 모드는 설정값 칸을 보세요.</div>
+    </div>
 
     <div class="panel">
       <div class="panel-head"><h2>Quick Findings</h2><span>read-only observations</span></div>
@@ -195,6 +213,19 @@ footer{color:var(--muted);font-size:12px;padding:8px 0}
     <div class="panel">
       <div class="panel-head"><h2>1s Interval Timeline (5 intervals)</h2><span id="timelineStatus">미측정</span></div>
       <div id="timeline"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>장치별 수신량 (패킷 헤더 집계 · sudo)</h2><span id="trafficStatus">미조회</span></div>
+      <div id="trafficTable"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Sensor Identification (ROS 2)</h2><span id="identifyStatus">미조회</span></div>
+      <div id="idIps"></div>
+      <div id="idTopics"></div>
+      <div id="idProcs"></div>
+      <div class="panel-body muted" id="idNote">Identify Sensors 버튼으로 조회합니다. ROS 2 그래프 조회 시 로봇에 임시 노드 1개가 몇 초간 생성됩니다(발행/구독 없음).</div>
     </div>
 
     <div class="panel"><div class="panel-head"><h2>USB — Devices / Speed / Driver</h2><span>sysfs</span></div><div id="usb"></div></div>
@@ -232,7 +263,7 @@ footer{color:var(--muted);font-size:12px;padding:8px 0}
 'use strict';
 const $=x=>document.getElementById(x);
 const token=new URLSearchParams(location.hash.slice(1)).get('token')||'';
-let current=null, previous=null, profile=[], profileLoaded=false, logs=null, busy=false, baseline=null, samples=[];
+let current=null, previous=null, profile=[], profileLoaded=false, logs=null, ident=null, traffic=null, lidarInfo=null, busy=false, baseline=null, samples=[];
 let sysRawText='', connectedTarget='';
 
 function switchTab(name){
@@ -367,6 +398,253 @@ function sensorRows(){return profile.filter(p=>!p.type||p.type==='ethernet').map
   return [p.name,p.ip,protocol,p.port,cache,{text:'UDP 수신 여부 판정 불가',cls:'unknown'},trend,current.udp===null?'소켓 조회 불가':candidates.length?'로컬 후보 '+candidates.length+'개 · drop '+candidates.map(x=>val(x.socket_drops)).join(', '):'로컬 포트 후보 미관측'];
 });}
 
+const OUI={'00:06:77':'SICK','00:90:e8':'Moxa','60:76:88':'Velodyne','bc:0f:a7':'Ouster','00:30:53':'Basler','00:04:4b':'NVIDIA','48:b0:2d':'NVIDIA','00:0d:81':'Pepperl+Fuchs','b8:27:eb':'Raspberry Pi','dc:a6:32':'Raspberry Pi','e4:5f:01':'Raspberry Pi'};
+const LIDAR_VENDORS=['SICK','Velodyne','Ouster','Pepperl+Fuchs'];
+const vendorOf=mac=>mac?OUI[String(mac).toLowerCase().slice(0,8)]||null:null;
+const nodeFull=p=>p.node?((p.namespace||'').replace(/\/$/,'')+'/'+p.node):null;
+const fmtBytes=n=>n>=1e6?(n/1e6).toFixed(1)+' MB':n>=1e3?(n/1e3).toFixed(1)+' kB':n+' B';
+const uniq=a=>[...new Set(a.filter(Boolean))];
+const ST={good:['● 정상','good'],warn:['● 확인 필요','warn'],bad:['● 이상','bad'],info:['○ 정보','unknown']};
+function deviceRows(){
+  const d=current,out=[];if(!d)return out;
+  const measured=!!same();
+  const own=new Set(d.interfaces.flatMap(i=>(i.addresses||[]).map(a=>a.split('/')[0])));
+  const listen=new Set((d.tcp||[]).filter(s=>s.state==='LISTEN').map(s=>s.local.port));
+  const isLocal=ip=>ip.startsWith('127.')||own.has(ip);
+  const v4=ip=>/^\d+\.\d+\.\d+\.\d+$/.test(ip);
+  const ips=new Map(),get=ip=>{if(!ips.has(ip))ips.set(ip,{ip,neigh:null,sessions:[]});return ips.get(ip);};
+  for(const n of d.neighbors||[])if(n.dst&&v4(n.dst)&&!isLocal(n.dst))get(n.dst).neigh=n;
+  for(const s of (d.tcp||[]).filter(s=>s.state==='ESTAB')){const ip=norm(s.peer.ip);if(v4(ip)&&!isLocal(ip))get(ip).sessions.push(s);}
+  const counted=traffic&&traffic.available?traffic:null;
+  if(counted)for(const o of counted.sources)if(!isLocal(o.ip)&&(o.mbps>=0.05||o.diagnostic_pc))get(o.ip);
+  const iprocs=ident?ident.processes||[]:[],graph=ident&&ident.graph||{},topics=graph.topics||[],nodes=graph.nodes||[];
+  const topicLines=ns=>topics.filter(t=>t.publishers.some(n=>ns.includes(n))).map(t=>'↳ '+t.name+' ['+t.types.map(x=>x.split('/').pop()).join(', ')+']');
+  const sortIp=(a,b)=>a.ip.split('.').map(Number).reduce((r,x,i)=>r||x-Number(b.ip.split('.')[i]),0);
+  for(const e of [...ips.values()].sort(sortIp)){
+    const mac=e.neigh&&e.neigh.lladdr,vendor=vendorOf(mac),state=e.neigh?[].concat(e.neigh.state||[]).join(','):'';
+    const owners=uniq(e.sessions.flatMap(s=>s.processes.map(p=>p.name)));
+    const cfg=[],evid=[];
+    for(const p of iprocs)for(const h of p.ip_hits||[])if(h.ip===e.ip){
+      cfg.push(h.section?'/'+h.section.replace(/^\//,''):(nodeFull(p)||p.exe));
+      evid.push('설정 '+(h.source==='cmdline'?'실행 인자':h.source.split('/').slice(-2).join('/')+(h.line?':'+h.line:''))+' → '+h.text);
+    }
+    const cfgNodes=uniq(cfg);
+    const rel=vendor==='SICK'&&!cfgNodes.length?nodes.filter(n=>/sick|lidar|laser|scanner/i.test(n)&&!/detector|merger|marker/i.test(n)):[];
+    const serverSide=e.sessions.length>0&&e.sessions.every(s=>listen.has(s.local.port));
+    const ports=uniq(e.sessions.map(s=>serverSide?s.local.port:s.peer.port));
+    const blob=[...owners,...cfgNodes].join(' ').toLowerCase();
+    const prof=profile.find(p=>p.ip&&norm(p.ip)===e.ip);
+    const docker=/^172\.(1[6-9]|2\d|3[01])\./.test(e.ip)&&e.neigh&&/^(docker|br-|veth)/.test(e.neigh.dev||'');
+    const flows=counted?counted.sources.filter(o=>o.ip===e.ip):null;
+    const fB=flows?flows.reduce((a,o)=>a+o.bytes,0):0,fP=flows?flows.reduce((a,o)=>a+o.packets,0):0;
+    const fText=flows&&fB?'패킷 집계: '+(fB*8/counted.duration_s/1e6).toFixed(fB*8/counted.duration_s>=1e5?2:4)+' Mbps · 초당 '+Math.round(fP/counted.duration_s)+'개'+(uniq(flows.flatMap(o=>o.ports)).length?' (→ '+uniq(flows.flatMap(o=>o.ports)).slice(0,4).join(', ')+')':''):null;
+    let what,sensor=false;
+    if(flows&&flows.some(o=>o.diagnostic_pc))what='진단 PC (이 도구가 접속한 PC)';
+    else if(prof){what=prof.name;sensor=true;}
+    else if(/plc|modbus/.test(blob)||(!serverSide&&ports.includes(502))){what='안전 PLC / Modbus 장치';sensor=true;}
+    else if(/lidar|laser|scanner|sick_scan|velodyne|ouster|hesai|livox/.test(blob)){what='라이다 / 레이저 스캐너';sensor=true;}
+    else if(/camera|realsense/.test(blob)){what='카메라';sensor=true;}
+    else if(/mqtt/.test(blob)||(!serverSide&&(ports.includes(1883)||ports.includes(8883))))what='MQTT 브로커 (관제 서버)';
+    else if(vendor==='Moxa')what='네트워크 장비 (Moxa 스위치/게이트웨이)';
+    else if(vendor==='SICK'){what=rel.length?'SICK 라이다 / 안전 스캐너 (추정)':'SICK 장치';sensor=true;}
+    else if(LIDAR_VENDORS.includes(vendor)){what=vendor+' 라이다 (추정)';sensor=true;}
+    else if(docker)what='Docker 내부 네트워크';
+    else if(serverSide)what='로봇에 접속한 외부 PC / HMI (센서 아님)';
+    else what='미확인 장치';
+    const diffs=e.sessions.map(tcpDiff).filter(x=>x!==null),sum=diffs.reduce((a,b)=>a+b,0);
+    let st,obs,conn;
+    if(e.sessions.length){
+      conn=(serverSide?'TCP · 상대가 로봇의 :'+ports.join(', :')+' 포트에 접속':'TCP · 로봇이 상대의 :'+ports.join(', :')+' 포트에 접속')+' · 세션 '+e.sessions.length+'개';
+      if(!measured||!diffs.length){st='info';obs='연결됨 · 수신량 미측정 (5초 측정 필요)';}
+      else if(sum>0){st='good';obs='5초간 '+fmtBytes(sum)+' 수신';}
+      else if(sensor){st='warn';obs='연결은 됐지만 5초간 수신 없음';}
+      else{st='info';obs='연결 유지 중 · 5초간 수신 없음 (이벤트성 통신이면 정상)';}
+    }else{
+      conn='TCP 연결 없음'+(e.neigh?' · '+e.neigh.dev:'');
+      if(/FAILED|INCOMPLETE/.test(state)){st='bad';obs='ARP 응답 없음 ('+state+') · 전원/케이블 확인';}
+      else if(fText){st='good';obs=fText;}
+      else if(counted&&sensor){st='warn';obs=counted.duration_s.toFixed(0)+'초간 이 장치에서 온 패킷 없음 · 전원/케이블/송신 설정 확인';}
+      else if(counted){st='info';obs='네트워크에 존재 ('+(state||'기록')+') · '+counted.duration_s.toFixed(0)+'초간 받은 패킷 없음';}
+      else{st='info';obs='네트워크에 존재 ('+(state||'기록')+') · UDP 장치의 수신량은 sudo 패킷 집계로만 확인 가능';}
+    }
+    if(e.sessions.length&&fText)obs+='\n'+fText;
+    if(what.startsWith('진단 PC'))st='info';
+    const basis=[mac?'MAC '+mac+(vendor?' = '+vendor:' (제조사 미등록)'):'ARP 기록 없음 (다른 대역 · 게이트웨이 경유)',owners.length?'소켓 소유 프로세스: '+owners.join(', '):null,...uniq(evid).slice(0,3),rel.length?'같은 제조사 드라이버 노드: '+rel.join(', '):null].filter(Boolean).join('\n')||'—';
+    const who=[...owners,...cfgNodes,...(owners.length||cfgNodes.length?[]:rel.map(n=>n+' ?')),...topicLines([...cfgNodes,...rel])].join('\n')||'—';
+    const al=ALIAS.ip.get(e.ip);
+    out.push({st,row:[e.ip+(al?'\n'+al.text:''),what,conn,who,obs,basis+(al?'\n별칭 근거: '+al.node+' 설정에 이 IP가 있음':'')]});
+  }
+  for(const u of (d.usb||[]).filter(u=>u.device_class!=='09'&&!u.path.startsWith('usb'))){
+    const name=u.product||u.manufacturer||(u.vid+':'+u.pid),drv=uniq((u.interfaces||[]).map(i=>i.driver));
+    const cam=/realsense|camera|webcam/i.test(name)||drv.includes('uvcvideo');
+    const what=cam?'카메라':drv.some(x=>/ftdi_sio|cp210x|cdc_acm|ch341|pl2303/.test(x))?'USB 시리얼 장치 (IMU·모터 드라이버 등)':drv.includes('usbhid')?'입력 장치 (조이스틱 등)':drv.includes('usb-storage')?'저장 장치':'USB 장치';
+    const al=ALIAS.usb.get(u.path);let rel=al?[]:/realsense/i.test(name)?nodes.filter(n=>/rs_camera|realsense/i.test(n)):[],narrowed='';
+    if(rel.length>1&&ident&&(ident.device_users||[]).length){
+      // no serial on file: narrow the candidates by what the driver actually opened (depth+colour streams vs colour only)
+      const opened=(ident.device_users.filter(x=>x.usb===u.path).flatMap(x=>x.nodes)).length,depth=rel.filter(n=>topics.some(t=>t.publishers.includes(n)&&/\/depth\//.test(t.name))),plain=rel.filter(n=>!depth.includes(n));
+      if(opened&&depth.length&&plain.length){rel=opened>2?depth:plain;narrowed=opened>2?'깊이+컬러 스트림을 열고 있어 깊이 토픽을 내는 노드로 좁힘':'컬러 스트림만 열고 있어 깊이 토픽이 없는 노드로 좁힘';}
+    }
+    const users=uniq(((ident&&ident.device_users)||[]).filter(x=>x.usb===u.path).map(x=>{const p=(ident.processes||[]).find(p=>p.pid===x.pid);return (p?(nodeFull(p)||p.exe):'pid')+' ('+x.pid+')';}));
+    const slow=cam&&/realsense/i.test(name)&&u.speed_mbps&&u.speed_mbps<5000;
+    const ev=usbEvent(u.path),evBad=ev&&ev.n>0;
+    out.push({st:slow||evBad?'warn':'good',row:['USB '+u.path+'\n'+name+usbTag(u.path).replace(' [','\n['),what,'USB · '+val(u.speed_mbps)+' Mbps',[...users,...(al?[al.node,...topicLines([al.node]).slice(0,4)]:[]),...rel.map(n=>n+' ?'),...topicLines(rel).slice(0,4)].join('\n')||'—',(slow?'USB 2.0 속도로 연결됨 · 케이블/포트 확인':'인식됨 · 드라이버 '+(drv.join(', ')||'없음'))+(ev?'\n'+ev.text:''),(ev&&ev.lines?'커널 로그:\n'+ev.lines+'\n':'')+'VID:PID '+u.vid+':'+u.pid+(u.serial?' · S/N '+u.serial:'')+(narrowed?'\n후보 근거: '+narrowed:'')+(users.length?'\n장치를 열고 있는 프로세스: '+users.join(', '):ident?'\n장치를 열고 있는 프로세스를 찾지 못함 (다른 계정이면 보이지 않음)':'')]});
+  }
+  // ports that logged a disconnect and have no device now: something was unplugged or lost power
+  const ue=logs&&logs.usb_events;
+  if(ue&&ue.readable)for(const [path,e] of Object.entries(ue.devices)){
+    if(!e.disconnect||(d.usb||[]).some(u=>u.path===path))continue;
+    const ev=usbEvent(path);
+    out.push({st:e.recent.disconnect?'warn':'info',row:['USB '+path+'\n'+(e.product||'이름 기록 없음'),/realsense|camera|webcam/i.test(e.product||'')?'카메라':'USB 장치','USB · 지금은 연결 없음','—','지금은 인식되지 않음\n'+ev.text,'커널 로그:\n'+ev.lines]});
+  }
+  for(const c of d.can||[]){
+    const i=d.interfaces.find(i=>i.name===c.name),rx=i?ifDelta(i,'rx_packets'):null,err=i?ifDelta(i,'rx_errors'):null,dt=measured?current.iface_sample_s-previous.iface_sample_s:0;
+    let st,obs;
+    if(!c.admin_up||(i&&i.carrier===0)){st='bad';obs='인터페이스가 내려가 있음';}
+    else if(rx===null){st='info';obs='UP · 수신량 미측정 (5초 측정 필요)';}
+    else if(err>0){st='warn';obs='수신 오류 '+err+'건 증가';}
+    else if(rx>0){st='good';obs='초당 약 '+Math.round(rx/dt)+' 프레임 수신 · 오류 0';}
+    else{st='warn';obs='5초간 수신 프레임 없음';}
+    out.push({st,row:[c.name,'CAN 버스','CAN'+(c.bitrate?' · '+c.bitrate+' bps':''),'—',obs,'누적 RX '+val(c.counters.rx_packets)+' 프레임']});
+  }
+  for(const i of d.interfaces.filter(i=>i.kind==='physical Ethernet'&&i.carrier===0))
+    out.push({st:'info',row:[i.name+' 포트','이더넷 포트','케이블 미연결','—','링크 없음 · 원래 안 쓰는 포트면 정상','carrier 0'+(i.carrier_changes?' · 링크 변동 '+i.carrier_changes+'회':'')]});
+  return out;
+}
+function paramUnits(){
+  const units=new Map();
+  for(const p of (ident&&ident.processes)||[]){
+    if(!p.params)continue;
+    const by=new Map();
+    for(const r of p.params.shown){const k=r.section||'';if(!by.has(k))by.set(k,[]);by.get(k).push(r);}
+    for(const [sec,rows] of by){const name=sec?'/'+sec.replace(/^\//,''):(nodeFull(p)||p.exe);if(!units.has(name))units.set(name,{name,rows,total:by.size>1?rows.length:p.params.total,used:false});}
+  }
+  for(const h of (ident&&ident.config_hits)||[]){
+    if(!h.section)continue;const name='/'+h.section.replace(/^\//,'');
+    if(!units.has(name))units.set(name,{name,rows:h.params&&h.params.length?h.params:[{name:h.text.split(':')[0].trim(),value:h.text.split(':').slice(1).join(':').trim()}],total:(h.params||[]).length||1,used:false,file:h.source});
+  }
+  return [...units.values()];
+}
+const unitHas=(u,x)=>u.rows.some(r=>new RegExp('(^|[^0-9.])'+String(x).replace(/\./g,'\\.')+'($|[^0-9.])').test(r.value));
+const TOPIC_RANK=[/LaserScan/,/PointCloud2/,/\/Image$/,/CompressedImage/,/Imu/,/CameraInfo/];
+// Alias of a device = the ROS node configured with its IP / serial, plus the main sensor topic that node publishes.
+function aliasMap(){
+  const ip=new Map(),usb=new Map();if(!ident||!current)return {ip,usb};
+  const units=paramUnits(),topics=(ident.graph&&ident.graph.topics)||[];
+  const make=u=>{
+    const leaf=u.name.split('/').pop(),mine=topics.filter(t=>t.publishers.some(n=>n===u.name||n.endsWith('/'+leaf)));
+    const rank=t=>{const k=TOPIC_RANK.findIndex(re=>t.types.some(x=>re.test(x)));return k<0?99:k;};
+    const main=[...mine].sort((a,b)=>rank(a)-rank(b)||a.name.length-b.name.length)[0];
+    const frame=(u.rows.find(r=>/(^|[._])frame_id$/.test(r.name))||{}).value;
+    return {node:u.name,leaf,topic:main?main.name:null,topics:mine.map(t=>t.name),frame:frame?frame.replace(/["']/g,''):null,
+            text:leaf+(main?' → '+main.name:frame?' (frame '+frame.replace(/["']/g,'')+')':'')};
+  };
+  const sensorLike=u=>/sick|lidar|laser|scan|camera|realsense|rs_|imu/i.test(u.name);
+  const own=new Set(current.interfaces.flatMap(i=>(i.addresses||[]).map(a=>a.split('/')[0])));
+  const cand=new Set([...(current.neighbors||[]).map(n=>n.dst),...((traffic&&traffic.sources)||[]).map(o=>o.ip),...(ident.candidate_ips||[])].filter(x=>x&&!own.has(x)));
+  for(const x of cand){
+    const us=units.filter(u=>unitHas(u,x));if(!us.length)continue;
+    // prefer the node whose own address parameter (sensor_ip, host, ...) is this IP over nodes that merely mention it
+    const score=u=>(u.rows.some(r=>/sensor|device|lidar|scanner|camera|host(?!_ip)|^ip$|address/i.test(r.name)&&!/host_ip|local|interface/i.test(r.name)&&unitHas({rows:[r]},x))?0:2)+(sensorLike(u)?0:1);
+    ip.set(x,make(us.sort((a,b)=>score(a)-score(b))[0]));
+  }
+  for(const d of (current.usb||[]).filter(d=>d.serial&&d.serial.length>=6)){
+    const us=units.filter(u=>u.rows.some(r=>r.value.replace(/["'_\s]/g,'')===d.serial));
+    if(us.length){usb.set(d.path,make(us[0]));continue;}
+    // the serial written in a config file of some process, or a ROS node process that holds this device open
+    let name=null;
+    for(const p of ident.processes||[]){const h=(p.ip_hits||[]).find(h=>h.ip===d.serial);if(h){name=h.section?'/'+h.section.replace(/^\//,''):(nodeFull(p)||p.exe);break;}}
+    let guessed=false;
+    if(!name){const h=(ident.config_hits||[]).find(h=>h.ip===d.serial);if(h){name=h.section?'/'+h.section.replace(/^\//,''):h.source.split('/').slice(-2).join('/');guessed=!!h.section_guessed;}}
+    if(!name){const l=(ident.dev_links||[]).find(l=>l.usb===d.path&&l.link.startsWith('/dev/')&&!/^\/dev\/(v4l|serial|char|block)\//.test(l.link));if(l)name=l.link;}
+    if(!name){const ps=uniq((ident.device_users||[]).filter(x=>x.usb===d.path).map(x=>x.pid)).map(pid=>(ident.processes||[]).find(p=>p.pid===pid)).filter(p=>p&&p.node);
+      const shared=p=>(ident.device_users||[]).filter(x=>x.pid===p.pid).length>1;
+      if(ps.length===1&&!shared(ps[0]))name=nodeFull(ps[0]);}
+    if(name){const a=make(units.find(u=>u.name===name)||{name,rows:[]});if(guessed){a.text+=' ?';a.guessed=true;}usb.set(d.path,a);}
+  }
+  return {ip,usb};
+}
+let ALIAS={ip:new Map(),usb:new Map()};
+const ipTag=x=>{const a=ALIAS.ip.get(norm(x));return a?' ['+a.text+']':'';};
+const hm=ts=>{const m=/T(\d\d:\d\d)/.exec(ts||''),day=(ts||'').slice(5,10);return m?(day===(d=>String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'))(new Date())?'':day+' ')+m[1]:val(ts);};
+function usbEvent(path){
+  // kernel log history of one USB port; null until the logs were read
+  if(!logs||!logs.usb_events)return null;
+  const ue=logs.usb_events;
+  if(!ue.readable)return {n:0,text:'끊김 기록: 커널 로그를 읽지 못해 확인 불가',lines:''};
+  const e=ue.devices[path],part=o=>[o.disconnect?'끊김 '+o.disconnect+'회':null,o.reset?'리셋 '+o.reset+'회':null,o.error?'오류 '+o.error+'회':null].filter(Boolean).join(' · ');
+  if(!e||!(e.disconnect+e.reset+e.error))return {n:0,text:'끊김·리셋 기록 없음 (이번 부팅'+(ue.truncated?', 최근 '+ue.lines+'줄 범위':'')+')',lines:''};
+  const r=e.recent,n=r.disconnect+r.reset+r.error,old={disconnect:e.disconnect-r.disconnect,reset:e.reset-r.reset,error:e.error-r.error};
+  const text=[n?'24시간 내 '+part(r):null,part(old)?'24시간 이전 '+part(old):null].filter(Boolean).join('\n')+' (마지막 '+hm(e.last)+')'+(n===1&&!r.error?'\n1회뿐이면 드라이버가 시작하며 카메라를 초기화한 것일 수 있음':'');
+  return {n:n===1&&r.reset?0:n,text,lines:(e.last_lines||[]).map(l=>hm(l.slice(0,24))+' '+l.slice(25)).join('\n')};
+}
+const usbTag=p=>{const a=ALIAS.usb.get(p);return a?' ['+a.text+']':'';};
+function specRows(){
+  const d=current||{},out=[];
+  const units=paramUnits();
+  const cfg=us=>us.length?us.map(u=>{u.used=true;return u.name+'\n'+u.rows.slice(0,14).map(r=>'· '+r.name+' = '+r.value).join('\n')+(u.total>14?'\n· … 외 '+(u.total-14)+'개':'');}).join('\n'):(ident?'해당 노드의 설정을 찾지 못함':'미조회 (Identify Sensors 필요)');
+  const has=unitHas;
+  const seen=new Set();
+  const asked=new Map(((lidarInfo&&lidarInfo.devices)||[]).map(x=>[x.ip,x]));
+  const askText=q=>!q?null:q.ok?['모델(형식 코드) '+val(q.type_code),q.device_name?'장치 이름 '+q.device_name:null,q.serial_number?'S/N '+q.serial_number:null,q.firmware_version?'펌웨어 '+q.firmware_version:null,q.order_number?'주문 번호 '+q.order_number:null,q.project_name?'프로젝트 '+q.project_name:null,q.protective_range_m?'보호 영역 최대 '+q.protective_range_m+' m (형식 코드로 추정)':null,q.interface?'인터페이스 '+q.interface:null].filter(Boolean).join('\n'):'모델 질의 실패: '+val(q.error);
+  for(const o of (traffic&&traffic.available?traffic.sources:[])){
+    const L=o.lidar;if(!L||seen.has(o.ip))continue;seen.add(o.ip);
+    const id=['SICK 안전 스캐너 (데이터 형식 MS3)',L.device_serial!=null?'장치 S/N '+L.device_serial:null,L.plug_serial!=null?'시스템 플러그 S/N '+L.plug_serial:null,L.device_version?'장치 버전 '+L.device_version:null].filter(Boolean).join('\n');
+    let act;
+    if(L.plausible){
+      const fov=(L.beams-1)*L.resolution_deg;
+      act=['실제 스캔 수신 '+L.scans_per_s+' Hz (장치가 알린 스캔 주기 '+L.scan_time_ms+' ms)','빔 '+L.beams+'개 · 각도 분해능 '+L.resolution_deg+'°','시작각 '+L.start_angle_deg+'° · 화각 약 '+fov.toFixed(1)+'°','거리 값 단위 '+L.distance_unit_mm+' mm · 스캔 1회 '+fmtBytes(L.message_bytes)+' ('+val(L.datagrams_per_scan)+'개 패킷)','포함 데이터: '+L.blocks.join(', ')].join('\n');
+    }else act='스캔 수신 '+val(L.scans_per_s)+' Hz\n'+(L.beams===undefined?'빔 수·분해능 정보가 패킷에 없거나 앞 256바이트 밖에 있음':'값이 정상 범위를 벗어나 해석하지 않음 (형식이 다른 모델일 수 있음)');
+    const q=asked.get(o.ip);asked.delete(o.ip);
+    out.push([o.ip+'\n라이다'+ipTag(o.ip).replace(' [','\n['),[askText(q),id].filter(Boolean).join('\n'),act,cfg(units.filter(u=>has(u,o.ip))),'수신 패킷 헤더 ('+o.iface+')'+(q?'\n직접 질의 (CoLa2)':'')]);
+  }
+  for(const [ip,q] of asked)out.push([ip+'\nSICK 장치'+ipTag(ip).replace(' [','\n['),askText(q),'미집계 (sudo 패킷 집계 필요)',cfg(units.filter(u=>has(u,ip))),'직접 질의 (CoLa2)']);
+  for(const u of (d.usb||[]).filter(u=>u.video)){
+    const fm=u.video.formats.map(f=>{f={...f,format:/^[0-9a-f]{8}$/.test(f.format)?'형식코드 0x'+f.format.slice(0,2):f.format};const m=[...f.modes].sort((a,b)=>b.width*b.height-a.width*a.height);return f.format+': '+m.slice(0,4).map(x=>x.width+'x'+x.height+'@'+val(x.fps[0])).join(', ')+(m.length>4?' 외 '+(m.length-4)+'개':'');});
+    const sn=u.serial?units.filter(x=>has(x,u.serial)||x.rows.some(r=>r.value.replace(/["'_]/g,'')===u.serial)):[];
+    out.push(['USB '+u.path+'\n카메라'+usbTag(u.path).replace(' [','\n['),[u.manufacturer&&u.manufacturer!==u.product?u.manufacturer+' '+val(u.product):val(u.product),'VID:PID '+u.vid+':'+u.pid,u.serial?'S/N '+u.serial:null,u.revision?'장치 리비전 '+u.revision:null].filter(Boolean).join('\n'),
+      ['USB '+val(u.usb_version)+' · '+val(u.speed_mbps)+' Mbps'+(u.max_power?' · 최대 '+u.max_power:''),'지원 모드 '+u.video.mode_count+'개 (해상도@최대 fps)',...fm.map(x=>'· '+x)].join('\n'),
+      sn.length?cfg(sn):(ident?'시리얼이 일치하는 노드 설정 없음 (아래 노드별 행 참고)':'미조회 (Identify Sensors 필요)'),'USB 디스크립터 (sysfs)']);
+  }
+  for(const u of units.filter(u=>!u.used)){
+    const hit=[...ALIAS.ip].find(([ip,a])=>a.node===u.name),src=hit&&traffic&&traffic.available?traffic.sources.find(o=>o.ip===hit[0]):null;
+    out.push([hit?hit[0]+'\n'+u.name.slice(1)+(hit[1].topic?' → '+hit[1].topic:''):u.name+'\nROS 노드','—',src?'수신 '+src.mbps+' Mbps · 초당 '+src.pps+'개 패킷\n(이 장치의 데이터 형식은 해석하지 않음)':'—',cfg([u]),'ROS 파라미터 파일'+(src?'\n수신 패킷 헤더 ('+src.iface+')':'')]);
+  }
+  return out;
+}
+function renderSpecs(){
+  const rows=specRows();
+  table('specs',['센서','식별 정보','실제 동작 (관측)','설정값 (ROS 파라미터)','출처'],rows,'표시할 센서가 없습니다. "전체 진단"을 실행하세요.');
+  const lid=traffic&&traffic.available?traffic.sources.filter(o=>o.lidar).length:null;
+  $('specStatus').textContent=`라이다 ${lid===null?'미집계 (sudo 패킷 집계 필요)':lid+'대'} · USB 카메라 ${((current||{}).usb||[]).filter(u=>u.video).length}대 · ROS 설정 ${ident?'조회됨':'미조회'}`;
+}
+function renderOverview(){
+  if(!current)return;
+  renderSpecs();
+  const order={bad:0,warn:1,good:2,info:3},rows=deviceRows().sort((a,b)=>order[a.st]-order[b.st]);
+  table('overview',['상태','장치','무엇인가 (추정)','연결 방식','담당 프로세스 / ROS 노드','관측 결과','판단 근거'],rows.map(r=>[{text:ST[r.st][0],cls:ST[r.st][1]},...r.row]),'연결된 장치를 찾지 못했습니다.');
+  const n=k=>rows.filter(r=>r.st===k).length;
+  $('overviewStatus').textContent=`이상 ${n('bad')} · 확인 필요 ${n('warn')} · 정상 ${n('good')} · 정보 ${n('info')}`;
+  const notes=[];
+  if(same()){
+    const dt=current.tcp_sample_s-previous.tcp_sample_s;
+    for(const i of current.interfaces.filter(i=>i.kind==='physical Ethernet'&&i.carrier===1)){
+      const rx=Number(ifRate(i,'rx_bytes')),addrs=(i.addresses||[]).map(a=>a.split('/')[0]);
+      const tcp=(current.tcp||[]).filter(s=>s.state==='ESTAB'&&addrs.includes(norm(s.local.ip))).map(tcpDiff).filter(x=>x!==null).reduce((a,b)=>a+b,0)*8/dt/1e6;
+      if(rx>=0.5&&tcp<rx*0.2)notes.push(`${i.name}: 수신 ${rx.toFixed(1)} Mbps 중 TCP는 ${tcp.toFixed(2)} Mbps뿐 → 나머지는 UDP(라이다 스캔 데이터 등)입니다. UDP는 어느 장치가 얼마나 보내는지 나눠 볼 수 없습니다.`);
+    }
+  }else notes.push('수신량 판정에는 5초 측정이 필요합니다.');
+  const su=(traffic&&traffic.sudo)||current.sudo;
+  if(su&&su.requested)notes.push(su.ok===false?'sudo 사용 실패: '+val(su.error)+' → 다시 시도하지 않습니다. 비밀번호를 확인한 뒤 Connect를 다시 누르세요.':su.ok?'sudo 사용 중: 모든 계정의 프로세스 이름과 장치별 패킷 집계를 볼 수 있습니다.':'sudo 사용 설정됨 (아직 사용 전).');
+  else notes.push('sudo 미사용: 다른 계정의 프로세스 이름과 UDP 장치별 수신량은 볼 수 없습니다.');
+  const slow=su&&Math.max(0,...(su.calls_ms||[]));
+  if(slow>=4000&&!(traffic&&su===traffic.sudo&&slow<traffic.duration_s*1000+4000))notes.push('로봇에서 sudo 실행 한 번에 '+(slow/1000).toFixed(1)+'초가 걸립니다. 호스트 이름이 /etc/hosts에 없으면 sudo가 느려집니다.');
+  if(!logs)notes.push('USB 끊김·리셋 기록은 "전체 진단" 또는 "Journal Logs"를 실행하면 카메라 줄에 표시됩니다.');
+  else if(logs.usb_events&&!logs.usb_events.readable)notes.push('커널 로그를 읽지 못해 USB 끊김 기록을 확인할 수 없습니다. 접속 계정이 adm 또는 systemd-journal 그룹이어야 합니다.');
+  if(!ident)notes.push('ROS 2 노드·토픽 연결 정보가 없습니다. "전체 진단" 또는 "Identify Sensors"를 실행하면 담당 노드가 채워집니다.');
+  notes.push('"무엇인가"는 포트·제조사(MAC)·프로세스 이름·설정 파일로 추정한 것입니다. 물음표(?)가 붙은 노드는 제조사만 같은 후보입니다.');
+  $('overviewNote').textContent=notes.join('\n');
+}
+
 function summary(d){
   const phy=d.interfaces.filter(i=>i.kind==='physical Ethernet'),established=(d.tcp||[]).filter(s=>s.state==='ESTAB'&&!['127.0.0.1','::1'].includes(norm(s.peer.ip)));
   const rx=established.filter(s=>tcpDiff(s)>0),zero=established.filter(s=>tcpDiff(s)===0);
@@ -431,18 +709,18 @@ function compareBaseline(){
 
 function render(){
   if(!current)return;
-  const d=current;summary(d);
+  const d=current;ALIAS=aliasMap();summary(d);renderOverview();
   table('expectedExtra',['센서','종류','식별자','관측 결과','5s Trend','근거'],extraRows(),'USB/CAN 프로파일 없음');
-  table('usb',['USB path','장치 / VID:PID','Serial','Speed Mbps','Bus:Dev','Driver','Nodes'],(d.usb||[]).map(u=>[u.path,val(u.manufacturer)+' '+val(u.product)+'\n'+u.vid+':'+u.pid,u.serial,u.speed_mbps,val(u.busnum)+':'+val(u.devnum),u.interfaces.map(x=>x.name+' '+val(x.driver)),u.nodes]));
+  table('usb',['USB path','장치 / VID:PID','Serial','Speed Mbps','Bus:Dev','Driver','Nodes'],(d.usb||[]).map(u=>[u.path+usbTag(u.path),val(u.manufacturer)+' '+val(u.product)+'\n'+u.vid+':'+u.pid,u.serial,u.speed_mbps,val(u.busnum)+':'+val(u.devnum),u.interfaces.map(x=>x.name+' '+val(x.driver)),u.nodes]));
   table('can',['Interface','Admin / state','Bitrate','RX / Δ','TX / Δ','RX/TX err','RX/TX drop'],(d.can||[]).map(c=>{const i=d.interfaces.find(i=>i.name===c.name);return [c.name,val(c.admin_up)+' / '+val(c.bus_state),val(c.bitrate),val(c.counters.rx_packets)+' / '+val(ifDelta(i,'rx_packets')),val(c.counters.tx_packets)+' / '+val(ifDelta(i,'tx_packets')),val(c.counters.rx_errors)+' / '+val(c.counters.tx_errors),val(c.counters.rx_dropped)+' / '+val(c.counters.tx_dropped)];}));
   compareBaseline();
   table('sensors',['센서','예상 IP','Protocol','Port','Neighbor','관측 결과','5s Trend','근거'],sensorRows(),profileLoaded?'프로파일에 센서가 없습니다.':'프로파일을 선택하세요.');
   table('ifaces',['Interface','IP / MAC','State / carrier','Speed / duplex','RX / TX Mbps','RX pkts','Err / Drop (Δ)'],d.interfaces.map(i=>[i.name+'\n'+i.kind,val(i.addresses)+'\n'+val(i.mac),val(i.state)+' / '+val(i.carrier),val(i.speed_mbps)+' / '+val(i.duplex),val(ifRate(i,'rx_bytes'))+' / '+val(ifRate(i,'tx_bytes')),i.counters.rx_packets,val(ifDelta(i,'rx_errors'))+' / '+val(ifDelta(i,'rx_dropped'))]));
-  table('tcp',['Local','Remote','Process','RX bytes','Δ bytes','RX Mbps','Recv-Q','RTT ms','Retrans'],(d.tcp||[]).filter(s=>s.state==='ESTAB').map(s=>[ep(s.local),ep(s.peer),procs(s),s.bytes_received,tcpDiff(s),tcpRate(s),s.recv_q,s.rtt,s.retrans]));
-  table('udp',['Local','Peer','Process','State','Recv-Q','Buffer','Drops','Drops Δ'],(d.udp||[]).map(s=>[ep(s.local),ep(s.peer),procs(s),s.state,s.recv_q,s.receive_buffer,s.socket_drops,udpDropDiff(s)]));
+  table('tcp',['Local','Remote','Process','RX bytes','Δ bytes','RX Mbps','Recv-Q','RTT ms','Retrans'],(d.tcp||[]).filter(s=>s.state==='ESTAB').map(s=>[ep(s.local),ep(s.peer)+ipTag(s.peer.ip),procs(s),s.bytes_received,tcpDiff(s),tcpRate(s),s.recv_q,s.rtt,s.retrans]));
+  table('udp',['Local','Peer','Process','State','Recv-Q','Buffer','Drops','Drops Δ'],(d.udp||[]).map(s=>[ep(s.local),ep(s.peer)+(s.peer?ipTag(s.peer.ip):''),procs(s),s.state,s.recv_q,s.receive_buffer,s.socket_drops,udpDropDiff(s)]));
   const metrics=[['UDP','InDatagrams',d.udp_counters,previous?.udp_counters],['UDP','InErrors',d.udp_counters,previous?.udp_counters],['UDP','RcvbufErrors',d.udp_counters,previous?.udp_counters],['UDP','NoPorts',d.udp_counters,previous?.udp_counters],['TCP','RetransSegs',d.tcp_counters,previous?.tcp_counters],['Softnet','dropped',d.softnet,previous?.softnet]];
   table('errors',['Scope','Metric','누적','증가량'],metrics.map(([s,k,o,b])=>[s,k,o?.[k],same()?delta(o?.[k],b?.[k]):null]));
-  table('neighbors',['Interface','IP','MAC','State'],(d.neighbors||[]).map(n=>[n.dev,n.dst,n.lladdr,n.state]));
+  table('neighbors',['Interface','IP','MAC','State'],(d.neighbors||[]).map(n=>[n.dev,n.dst+ipTag(n.dst),n.lladdr,n.state]));
   table('routes',['Destination','Gateway','Interface','Source','Metric'],(d.routes||[]).map(r=>[r.dst,r.gateway,r.dev,r.prefsrc,r.metric]));
   $('limitations').textContent=[`Host: ${d.hostname} | UID: ${d.uid} | NS: ${d.network_namespace}`,`Wall: ${d.collection_wall_ms} ms | CPU: ${d.python_cpu_ms} ms`,...d.limitations,...d.errors.map(e=>'QUERY: '+e)].join('\n');
   $('export').disabled=false;
@@ -518,7 +796,7 @@ function renderSysinfo(raw, ts){
   }));
 }
 
-function setBusy(v){busy=v;for(const id of ['snap','measure','logs','sysCollect','connectBtn'])if($(id))$(id).disabled=v;}
+function setBusy(v){busy=v;for(const id of ['diagnose','snap','measure','logs','traffic','identify','lidarInfo','sysCollect','connectBtn'])if($(id))$(id).disabled=v;}
 async function request(path, opts={}){
   const r=await fetch(path,{...opts,headers:{'X-Diagnostic-Token':token,...(opts.headers||{})},cache:'no-store',credentials:'omit'});
   const data=await r.json().catch(()=>({error:'HTTP '+r.status}));
@@ -532,7 +810,7 @@ async function doConnect(trust=false){
   const host=$('cfgHost').value.trim(),port=parseInt($('cfgPort').value.trim()||'22',10),user=$('cfgUser').value.trim(),password=$('cfgPw').value;
   $('connStatus').textContent='● Connecting...';$('connStatus').className='conn-status';
   try{
-    const res=await request('/api/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({host,port,user,password,trust_hostkey:trust})});
+    const res=await request('/api/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({host,port,user,password,sudo:$('cfgSudo').checked,trust_hostkey:trust})});
     connectedTarget=`${res.user}@${res.host}:${res.port}`;
     $('connStatus').textContent=`● Connected (${connectedTarget})`;$('connStatus').className='conn-status ok';
     $('headerTarget').textContent=`host:${res.host} user:${res.user} port:${res.port} · read-only ssh`;
@@ -572,14 +850,84 @@ async function snapshotAction(measure){
 $('snap').onclick=()=>snapshotAction(false);
 $('measure').onclick=()=>snapshotAction(true);
 
-$('logs').onclick=async()=>{
-  if(busy)return;setBusy(true);
+async function logsAction(){
+  if(busy)return false;setBusy(true);
   try{
     status('로그 조회 중…');logs=await request('/api/logs');$('logdata').textContent=JSON.stringify(logs,null,2);
     table('logevents',['유형','라인 수'],Object.entries(logs.event_counts||{}).map(([k,v])=>[k,v]));
     table('logsummary',['종류','수량','최근'],Object.entries(logs.groups||{}).map(([k,v])=>[k,v===null?'불가':v.length,v?.slice(-3).join('\n')]));
-    status('로그 조회 완료',logs.errors.length?'warn':'good');
+    if(current)render();
+    status('로그 조회 완료',logs.errors.length?'warn':'good');return true;
+  }catch(e){status(e.message,'bad');return false;}finally{setBusy(false);}
+}
+$('logs').onclick=logsAction;
+
+function renderIdentify(){
+  const d=ident,g=d.graph||{},procs=d.processes||[];
+  const label=p=>(p.node?((p.namespace||'').replace(/\/$/,'')+'/'+p.node):p.exe)+' ('+p.pid+')';
+  const byIp={};
+  for(const p of procs)for(const h of p.ip_hits||[])(byIp[h.ip]=byIp[h.ip]||[]).push([h.section?{...p,node:h.section.replace(/^\//,''),namespace:''}:p,h]);
+  const nodeTopics=name=>(g.topics||[]).filter(t=>t.publishers.includes(name)).map(t=>t.name+' ['+t.types.join(', ')+']');
+  table('idIps',['IP','추정 프로세스 / 노드','발행 센서 토픽','근거'],Object.entries(byIp).map(([ip,hs])=>{
+    const ps=[...new Map(hs.map(([p])=>[label(p),p])).values()];
+    const topics=ps.flatMap(p=>p.node?nodeTopics((p.namespace||'').replace(/\/$/,'')+'/'+p.node):[]);
+    return [ip,ps.map(label).join('\n'),topics.join('\n')||'—',hs.slice(0,4).map(([p,h])=>(h.source==='cmdline'?'실행 인자':h.source+(h.line?':'+h.line:''))+' → '+h.text).join('\n')];
+  }),'관측된 IP가 프로세스 인자나 읽을 수 있는 파라미터 파일에서 발견되지 않았습니다.');
+  table('idTopics',['센서 토픽','Type','Publisher 노드','구독자 수'],(g.topics||[]).map(t=>[t.name,t.types.join(', '),t.publishers.join('\n')||{text:'발행 노드 없음',cls:'warn'},t.subscribers]),
+    g.available?'센서로 보이는 토픽이 없습니다 (전체 토픽 '+val(g.topic_total)+'개, 노드 '+(g.nodes||[]).length+'개).':'ROS 2 그래프 조회 불가: '+val(g.error));
+  table('idProcs',['User','PID','Node','Executable','ROS','Params file','Command'],procs.map(p=>[p.user,p.pid,p.node?((p.namespace||'')+'/'+p.node).replace('//','/'):'—',p.exe,p.ros?'ROS 2':'—',p.params_files.join('\n')||'—',p.cmd]),'ROS 2 또는 센서 관련 프로세스를 찾지 못했습니다.');
+  const env=Object.entries(g.env||{}).map(([k,v])=>k+'='+v).join(' ')||'기본값';
+  $('idNote').textContent=[
+    g.available?`ROS 2 환경: ${g.setup} · ${env} (출처: ${g.env_source}) · 탐색 방식: ${val(g.discovery)} · 노드 ${(g.nodes||[]).length}개 · 전체 토픽 ${val(g.topic_total)}개`:'',
+    (d.unreadable_params_files||[]).length?'읽을 수 없는 파라미터 파일(권한): '+d.unreadable_params_files.join(', '):'',
+    (d.errors||[]).length?'오류: '+d.errors.join(' / '):'',
+    'IP 단서는 실행 인자·파라미터 파일의 문자열 일치이며, 해당 소켓의 소유를 증명하지는 않습니다.'].filter(Boolean).join('\n');
+  $('idNote').style.whiteSpace='pre-wrap';
+  if(current)render();if(traffic)renderTraffic();
+  $('identifyStatus').textContent=`프로세스 ${procs.length} · 센서 토픽 ${(g.topics||[]).length} · IP 단서 ${Object.keys(byIp).length} · ${d.collection_wall_ms}ms`;
+}
+function renderTraffic(){
+  const t=traffic;ALIAS=aliasMap();
+  table('trafficTable',['보낸 장치 (IP)','포트','수신 Mbps','초당 패킷','UDP / TCP','목적지 포트'],(t.sources||[]).filter(o=>o.mbps>=0.001||o.diagnostic_pc).map(o=>[o.ip+(o.diagnostic_pc?' (진단 PC)':'')+ipTag(o.ip),o.iface,o.mbps,o.pps,fmtBytes(o.udp_bytes)+' / '+fmtBytes(o.tcp_bytes),o.ports.join(', ')||'—']),
+    t.available?'집계 시간 동안 받은 패킷이 없습니다.':'집계 불가: '+val(t.error));
+  $('trafficStatus').textContent=t.available?`${t.ifaces.join(', ')} · ${t.duration_s}s · 송신 장치 ${t.sources.length}개${t.kernel_drops?' · 집계 누락 '+t.kernel_drops+'패킷':''}`:'집계 불가';
+  if(current)render();else renderOverview();
+}
+async function trafficAction(){
+  if(busy)return false;setBusy(true);
+  try{
+    status('장치별 수신량 집계 중… (약 4초)');traffic=await request('/api/traffic');renderTraffic();
+    status(traffic.available?'장치별 수신량 집계 완료':'장치별 수신량 집계 불가: '+val(traffic.error),traffic.available?'good':'warn');return true;
+  }catch(e){status(e.message,'bad');return false;}finally{setBusy(false);}
+}
+$('traffic').onclick=trafficAction;
+$('lidarInfo').onclick=async()=>{
+  if(busy)return;
+  if(!confirm('SICK 라이다에 직접 접속해 모델명을 읽습니다.\n\n· 로봇에서 각 SICK 장치의 설정 포트(TCP 2122)로 연결 1개를 잠깐 엽니다.\n· 읽기 요청만 보내고 아무 값도 바꾸지 않습니다.\n· Modbus로 쓰이는 장치(안전 PLC)는 건너뜁니다.\n\n안전 장치이므로 로봇이 정지해 있을 때 실행하는 것을 권장합니다. 계속할까요?'))return;
+  setBusy(true);
+  try{
+    status('라이다 모델 질의 중…');lidarInfo=await request('/api/lidar-info');renderSpecs();
+    const ok=lidarInfo.devices.filter(x=>x.ok).length;
+    status(lidarInfo.devices.length?`라이다 모델 질의: ${lidarInfo.devices.length}대 중 ${ok}대 응답`+(lidarInfo.skipped.length?` · 건너뜀 ${lidarInfo.skipped.map(x=>x.ip).join(', ')}`:''):'질의할 SICK 장치를 이웃 목록에서 찾지 못했습니다.',ok&&ok===lidarInfo.devices.length?'good':'warn');
   }catch(e){status(e.message,'bad');}finally{setBusy(false);}
+};
+async function identifyAction(){
+  if(busy)return false;setBusy(true);
+  try{
+    status('센서 식별 조회 중… (최대 약 10초)');ident=await request('/api/identify');renderIdentify();
+    status('센서 식별 조회 완료',ident.graph&&ident.graph.available&&!ident.errors.length?'good':'warn');return true;
+  }catch(e){status(e.message,'bad');return false;}finally{setBusy(false);}
+}
+$('identify').onclick=identifyAction;
+$('diagnose').onclick=async()=>{
+  if(busy)return;
+  await snapshotAction(true);
+  if(samples.length<6)return;
+  const pause=async msg=>{status(msg);setBusy(true);await new Promise(r=>setTimeout(r,2200));setBusy(false);};
+  await pause('USB·링크 로그 조회 준비 중…');await logsAction();
+  if($('cfgSudo').checked){await pause('장치별 수신량 집계 준비 중…');if(!await trafficAction())return;}
+  await pause('ROS 2 센서 식별 준비 중…');
+  if(await identifyAction())status(`${current.hostname} | 전체 진단 완료 · 위 "연결 장치 한눈에 보기"를 확인하세요`,'good');
 };
 
 $('sysCollect').onclick=async()=>{
@@ -603,7 +951,7 @@ $('sysExport').onclick=async()=>{
 $('export').onclick=async()=>{
   if(!current||busy)return;setBusy(true);
   try{
-    const d=await request('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({snapshot:current,previous,profile,logs,samples})});
+    const d=await request('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({snapshot:current,previous,profile,logs,identify:ident,traffic,lidar_info:lidarInfo,samples})});
     status('저장 완료: '+d.path,'good');
   }catch(e){status(e.message,'bad');}finally{setBusy(false);}
 };

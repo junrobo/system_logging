@@ -47,6 +47,7 @@ type sshConfig struct {
 	port     int
 	user     string
 	password string
+	sudo     bool // operator opted in: use the login password for sudo on the robot
 }
 
 type hostKeyPromptError struct {
@@ -59,16 +60,17 @@ func (e *hostKeyPromptError) Error() string {
 }
 
 type remote struct {
-	mu       sync.Mutex
-	root     string
-	cfg      sshConfig
-	client   *ssh.Client
-	session  *ssh.Session
-	input    io.WriteCloser
-	lines    chan []byte
-	timer    *time.Timer
-	gen      uint64
-	last     time.Time
+	mu         sync.Mutex
+	root       string
+	cfg        sshConfig
+	client     *ssh.Client
+	session    *ssh.Session
+	input      io.WriteCloser
+	lines      chan []byte
+	timer      *time.Timer
+	gen        uint64
+	last       time.Time
+	sudoFailed bool // sudo was rejected once; never retry in this connection (lockout policies)
 }
 
 func (r *remote) stopLocked() {
@@ -260,6 +262,7 @@ func (r *remote) testConnect(cfg sshConfig, trustNew bool) error {
 	}
 	c.Close()
 	r.cfg = cfg
+	r.sudoFailed = false
 	return nil
 }
 
@@ -335,6 +338,13 @@ func (r *remote) startLocked() error {
 		r.stopLocked()
 		return errors.New("로봇 Python 진단기 시작 실패 (Python 3.8+ 필요)")
 	}
+	if r.cfg.sudo && !r.sudoFailed {
+		// Sent inside the SSH channel only; the collector keeps it in memory for `sudo -S`.
+		if _, err := io.WriteString(in, "sudo "+base64.StdEncoding.EncodeToString([]byte(r.cfg.password))+"\n"); err != nil {
+			r.stopLocked()
+			return err
+		}
+	}
 	return nil
 }
 
@@ -367,11 +377,15 @@ func (r *remote) query(action string) ([]byte, error) {
 		r.stopLocked()
 		return nil, err
 	}
-	b, err := r.receive(25 * time.Second)
+	wait := 25 * time.Second
+	if action == "identify" || action == "lidar-info" || action == "traffic" {
+		wait = 60 * time.Second // parameter files of ~100 nodes plus the graph query are slow on a small robot computer
+	}
+	b, err := r.receive(wait)
 	r.last = time.Now()
 	if err != nil {
 		r.stopLocked()
-		return nil, err
+		return nil, fmt.Errorf("%v (동작: %s, 대기 %d초)", err, action, int(wait.Seconds()))
 	}
 	var m map[string]json.RawMessage
 	if json.Unmarshal(b, &m) != nil {
@@ -381,6 +395,13 @@ func (r *remote) query(action string) ([]byte, error) {
 	if x, ok := m["error"]; ok {
 		r.stopLocked()
 		return nil, errors.New(string(x))
+	}
+	var sudo struct {
+		Requested bool  `json:"requested"`
+		OK        *bool `json:"ok"`
+	}
+	if json.Unmarshal(m["sudo"], &sudo) == nil && sudo.Requested && sudo.OK != nil && !*sudo.OK {
+		r.sudoFailed = true
 	}
 	var wall float64
 	json.Unmarshal(m["collection_wall_ms"], &wall)
@@ -562,13 +583,14 @@ func run() error {
 	host := flag.String("robot", "", "로봇 IPv4 주소 (생략 시 웹 UI에서 입력)")
 	user := flag.String("user", "", "SSH 사용자 (생략 시 웹 UI에서 입력)")
 	port := flag.Int("ssh-port", 22, "SSH 포트")
-	cli := flag.String("cli", "", "snapshot / measure / logs (브라우저 미사용)")
+	cli := flag.String("cli", "", "snapshot / measure / logs / identify / traffic / lidar-info (브라우저 미사용)")
 	browser := flag.String("browser", "", "기존 브라우저 실행 파일 경로")
 	noBrowser := flag.Bool("no-browser", false, "브라우저 자동 실행 안 함")
+	useSudo := flag.Bool("sudo", false, "--cli 모드에서 로봇의 sudo 사용 (비밀번호 없이 되는 NOPASSWD 계정만)")
 	flag.Parse()
 
-	if *cli != "" && *cli != "snapshot" && *cli != "measure" && *cli != "logs" {
-		return errors.New("--cli snapshot/measure/logs 중 선택")
+	if *cli != "" && *cli != "snapshot" && *cli != "measure" && *cli != "logs" && *cli != "identify" && *cli != "traffic" && *cli != "lidar-info" {
+		return errors.New("--cli snapshot/measure/logs/identify/traffic/lidar-info 중 선택")
 	}
 
 	exe, e := os.Executable()
@@ -593,7 +615,7 @@ func run() error {
 		if err := validTarget(*host, *user, *port); err != nil {
 			return err
 		}
-		r.cfg = sshConfig{host: net.ParseIP(*host).To4().String(), port: *port, user: *user}
+		r.cfg = sshConfig{host: net.ParseIP(*host).To4().String(), port: *port, user: *user, sudo: *useSudo}
 	}
 
 	if *cli != "" {
@@ -716,6 +738,7 @@ func run() error {
 				Port         int    `json:"port"`
 				User         string `json:"user"`
 				Password     string `json:"password"`
+				Sudo         bool   `json:"sudo"`
 				TrustHostKey bool   `json:"trust_hostkey"`
 			}
 			if err := json.NewDecoder(http.MaxBytesReader(w, q.Body, 4096)).Decode(&req); err != nil {
@@ -734,6 +757,7 @@ func run() error {
 				port:     req.Port,
 				user:     strings.TrimSpace(req.User),
 				password: req.Password,
+				sudo:     req.Sudo,
 			}
 			if err := r.testConnect(cfg, req.TrustHostKey); err != nil {
 				var hk *hostKeyPromptError
@@ -811,7 +835,7 @@ func run() error {
 		}
 
 		action := strings.TrimPrefix(q.URL.Path, "/api/")
-		if q.Method != "GET" || !strings.HasPrefix(q.URL.Path, "/api/") || !strings.Contains("|snapshot|logs|measure-start|sample|measure-end|", "|"+action+"|") {
+		if q.Method != "GET" || !strings.HasPrefix(q.URL.Path, "/api/") || !strings.Contains("|snapshot|logs|identify|traffic|lidar-info|measure-start|sample|measure-end|", "|"+action+"|") {
 			fail(404, "not found")
 			return
 		}
