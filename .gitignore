@@ -1,0 +1,12 @@
+# RobotFieldInspector가 실행 중에 만드는 폴더 (실행 파일 옆에 생김)
+unified/browser/
+unified/temp/
+unified/config/
+unified/reports/
+
+# Python 캐시
+__pycache__/
+*.pyc
+
+# 바이너리 교체 중 임시 파일
+*.new
